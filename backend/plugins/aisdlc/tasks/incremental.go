@@ -27,7 +27,11 @@ import (
 	"github.com/apache/devlake/plugins/aisdlc/tasks/parse"
 )
 
-const runTimestampLayout = "20060102-150405"
+const (
+	runTimestampLayout    = "20060102-150405"
+	runUTCTimestampLayout = "2006-01-02T15-04-05Z"
+	jobRunPrefix          = "run-gitlab-job-"
+)
 
 // runLayoutError reports a repository layout that incremental collection cannot
 // order. It is a configuration problem, not a transport failure.
@@ -48,19 +52,29 @@ func isRunLayoutError(err error) bool {
 func runID(path string) string {
 	parts := strings.Split(path, "/")
 	for _, part := range parts[:len(parts)-1] {
-		if len(part) == len(runTimestampLayout) &&
-			part[8] == '-' && validDigits(part[:8]+part[9:]) {
-			if _, err := time.Parse(runTimestampLayout, part); err == nil {
-				return part
-			}
+		if runStyle(part) != "" {
+			return part
 		}
-		const jobPrefix = "run-gitlab-job-"
-		if strings.HasPrefix(part, jobPrefix) {
-			number := strings.TrimPrefix(part, jobPrefix)
-			if number != "" && validDigits(number) {
-				if _, err := strconv.ParseUint(number, 10, 64); err == nil {
-					return part
-				}
+	}
+	return ""
+}
+
+func runStyle(run string) string {
+	if len(run) == len(runTimestampLayout) && run[8] == '-' && validDigits(run[:8]+run[9:]) {
+		if _, err := time.Parse(runTimestampLayout, run); err == nil {
+			return runTimestampLayout
+		}
+	}
+	if len(run) == len(runUTCTimestampLayout) {
+		if _, err := time.Parse(runUTCTimestampLayout, run); err == nil {
+			return runUTCTimestampLayout
+		}
+	}
+	if strings.HasPrefix(run, jobRunPrefix) {
+		number := strings.TrimPrefix(run, jobRunPrefix)
+		if number != "" && validDigits(number) {
+			if _, err := strconv.ParseUint(number, 10, 64); err == nil {
+				return jobRunPrefix
 			}
 		}
 	}
@@ -71,13 +85,13 @@ func compareRuns(a, b string) (int, error) {
 	if a == "" || b == "" {
 		return strings.Compare(a, b), nil
 	}
-	aJob, bJob := strings.HasPrefix(a, "run-gitlab-job-"), strings.HasPrefix(b, "run-gitlab-job-")
-	if aJob != bJob {
-		return 0, newRunLayoutError("incremental AISDLC collection cannot order mixed timestamp and GitLab job run folders (%s, %s)", a, b)
+	aStyle, bStyle := runStyle(a), runStyle(b)
+	if aStyle != bStyle {
+		return 0, newRunLayoutError("incremental AISDLC collection cannot order mixed run folder styles (%s, %s)", a, b)
 	}
-	if aJob {
-		aID, _ := strconv.ParseUint(strings.TrimPrefix(a, "run-gitlab-job-"), 10, 64)
-		bID, _ := strconv.ParseUint(strings.TrimPrefix(b, "run-gitlab-job-"), 10, 64)
+	if aStyle == jobRunPrefix {
+		aID, _ := strconv.ParseUint(strings.TrimPrefix(a, jobRunPrefix), 10, 64)
+		bID, _ := strconv.ParseUint(strings.TrimPrefix(b, jobRunPrefix), 10, 64)
 		switch {
 		case aID < bID:
 			return -1, nil
@@ -106,7 +120,7 @@ func selectIncrementalRuns(entries []parse.TreeEntry, watermark string) ([]parse
 	for _, entry := range entries {
 		run := runID(entry.Path)
 		if run == "" {
-			return nil, "", newRunLayoutError("incremental AISDLC collection requires YYYYMMDD-HHMMSS or run-gitlab-job-<number> folders: %s", entry.Path)
+			return nil, "", newRunLayoutError("incremental AISDLC collection requires YYYYMMDD-HHMMSS, YYYY-MM-DDTHH-MM-SSZ, or run-gitlab-job-<number> folders: %s", entry.Path)
 		}
 		if latest == "" {
 			latest = run

@@ -54,9 +54,27 @@ func TestSelectIncrementalRuns(t *testing.T) {
 
 func TestSelectIncrementalRunsRejectsUnstampedArtifacts(t *testing.T) {
 	_, _, err := selectIncrementalRuns([]parse.TreeEntry{{Path: "run/telemetry/usage.json"}}, "")
-	require.ErrorContains(t, err, "YYYYMMDD-HHMMSS or run-gitlab-job-<number>")
+	require.ErrorContains(t, err, "YYYY-MM-DDTHH-MM-SSZ")
 	require.Empty(t, runID("run/20261399-143311/telemetry/usage.json"))
+	require.Empty(t, runID("run/2026-13-26T21-08-19Z/telemetry/usage.json"))
 	require.Equal(t, "20261118-143311", runID("initiative/20261118-143311/telemetry/usage.json"))
+}
+
+func TestSelectIncrementalEpicUTCRuns(t *testing.T) {
+	entries := []parse.TreeEntry{
+		{Path: "2026-11-25T21-08-19Z/telemetry/usage.json"},
+		{Path: "2026-11-26T21-08-19Z/telemetry/usage.json"},
+		{Path: "2026-11-27T01-02-03Z/telemetry/usage.json"},
+	}
+	seed, latest, err := selectIncrementalRuns(entries, "")
+	require.NoError(t, err)
+	require.Equal(t, "2026-11-27T01-02-03Z", latest)
+	require.Equal(t, entries[2:], seed)
+
+	next, latest, err := selectIncrementalRuns(entries, "2026-11-26T21-08-19Z")
+	require.NoError(t, err)
+	require.Equal(t, entries[1:], next)
+	require.Equal(t, "2026-11-27T01-02-03Z", latest)
 }
 
 func TestSelectIncrementalGitLabJobRuns(t *testing.T) {
@@ -80,5 +98,10 @@ func TestSelectIncrementalRejectsMixedRunStyles(t *testing.T) {
 		{Path: "RHAISTRAT/20261118-143311/pipeline-data.json"},
 		{Path: "RHAISTRAT/run-gitlab-job-18443744771/pipeline-data.json"},
 	}, "")
-	require.ErrorContains(t, err, "mixed timestamp and GitLab job")
+	require.ErrorContains(t, err, "mixed run folder styles")
+	_, _, err = selectIncrementalRuns([]parse.TreeEntry{
+		{Path: "20261126-210819/telemetry/usage.json"},
+		{Path: "2026-11-26T21-08-19Z/telemetry/usage.json"},
+	}, "")
+	require.ErrorContains(t, err, "mixed run folder styles")
 }

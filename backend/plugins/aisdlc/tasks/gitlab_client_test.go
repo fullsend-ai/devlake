@@ -159,6 +159,40 @@ func TestListIncrementalBlobsWithoutRunDirectories(t *testing.T) {
 	}
 }
 
+func TestListIncrementalEpicUTCRuns(t *testing.T) {
+	var traversed []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path := r.URL.Query().Get("path")
+		traversed = append(traversed, path)
+		switch path {
+		case "epic":
+			_, _ = w.Write([]byte(`[
+				{"path":"epic/2026-11-25T21-08-19Z","type":"tree"},
+				{"path":"epic/2026-11-26T21-08-19Z","type":"tree"}
+			]`))
+		case "epic/2026-11-26T21-08-19Z":
+			_, _ = w.Write([]byte(`[{"id":"new","path":"epic/2026-11-26T21-08-19Z/telemetry/usage.json","type":"blob"}]`))
+		default:
+			t.Errorf("unexpected historical run traversal: %s", path)
+			_, _ = w.Write([]byte(`[]`))
+		}
+	}))
+	defer server.Close()
+	client := &GitlabClient{Base: server.URL, HTTP: server.Client(), Header: http.Header{}}
+
+	entries, latest, err := client.ListIncrementalBlobs(context.Background(), "group/epic", "sha", "epic", "", true, "")
+	require.NoError(t, err)
+	require.Equal(t, "2026-11-26T21-08-19Z", latest)
+	require.Len(t, entries, 1)
+	require.Equal(t, "new", entries[0].ID)
+	require.NotContains(t, traversed, "epic/2026-11-25T21-08-19Z")
+
+	entries, latest, err = client.ListIncrementalBlobs(context.Background(), "group/epic", "sha", "epic", "", true, latest)
+	require.NoError(t, err)
+	require.Equal(t, "2026-11-26T21-08-19Z", latest)
+	require.Len(t, entries, 1, "the watermark run is replayed on subsequent syncs")
+}
+
 func TestNewGitlabClientFallsBackToPrivateToken(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "" {

@@ -90,18 +90,26 @@ subsequent syncs. Rechecking the last run allows corrected files and failed
 downloads to be retried; unchanged blobs are reused. Mixed download failures
 do not advance the watermark, so later syncs retry all pending runs.
 
-Run folders must use a valid timestamp, as in `RHAIRFE/20261130-041109`,
-or a numeric GitLab job ID, as in
-`RHAISTRAT/run-gitlab-job-18443744771`. Timestamp
-folders are ordered by their names; GitLab job folders by numeric job ID.
+Run folders must use a valid timestamp, as in `RHAIRFE/20261130-041109`
+or `epic/2026-11-26T21-08-19Z` (Epic Decomposer), or a numeric GitLab job ID,
+as in `RHAISTRAT/run-gitlab-job-18443744771`. Each timestamp
+style is ordered by its names; GitLab job folders by numeric job ID.
 Mixed naming styles in one scope cannot be reliably ordered and fail with a
 configuration error rather than silently skipping runs. All selected artifacts
-must live under supported run folders. A `pathPrefix` can restrict collection to
-a stable parent directory (e.g. `RHAISTRAT`), but **not** to a specific run or
-file: a fixed run prefix cannot discover future siblings. If you change the
+must live under supported run folders. Configure `pathPrefix` as the stable
+parent of the runs for this station (e.g. `initiative-rhaistrat`, `epic`, or
+`RHAISTRAT`); the plugin finds the newest folder and remembers its own
+watermark. Do **not** configure a specific run or file: a fixed run prefix
+cannot discover future siblings. If you change the
 branch, prefix, or switch from full-tree mode, the next incremental sync seeds
 from the newest run in the new selection. Older runs can still be collected by
 switching back to Full tree.
+
+Keep the parent prefix stable across syncs to preserve earlier runs in usage
+dashboards. Usage reports remain stored, but changing the prefix to a newer
+run excludes older raw files when current `usage_runs` pointers are rebuilt;
+those older runs then disappear from dashboard queries until the parent scope
+is restored and re-extracted.
 
 The plugin lists parent directories at the current GitLab commit, but does
 not recursively list historical run directories or scan commit history in
@@ -116,8 +124,8 @@ Repository paths below share `redhat/rhel-ai/agentic-ci/`.
 | Results repository | Result parser | Usage mode | Example path prefix |
 | --- | --- | --- | --- |
 | `rfe-assess-data` | `rfe_assess` | `off` | `RHAIRFE` |
-| `rfe-autofixer-results` | empty | `summary` | `initiative-rhaistrat/20261118-143311` for a pilot; empty for all subtrees |
-| `epic-decomposer-results` | empty | `summary` | empty |
+| `rfe-autofixer-results` | empty | `summary` | `initiative-rhaistrat` |
+| `epic-decomposer-results` | empty | `summary` | `epic` (if runs are under `epic/`) |
 | `strat-pipeline-data` | `strat_pipeline` | `summary` | `RHAISTRAT` |
 
 Use the directories actually published by each producer; prefixes are not
@@ -144,7 +152,7 @@ Create a scope configuration with
 
 ```json
 {
-  "name": "RFE initiative usage pilot",
+  "name": "RFE initiative usage",
   "entities": ["CODE"],
   "tenantId": "rhai",
   "sourceId": "rfe-autofixer-results",
@@ -153,13 +161,16 @@ Create a scope configuration with
   "parser": "",
   "usageMode": "summary",
   "branch": "main",
-  "pathPrefix": "initiative-rhaistrat/20261118-143311"
+  "pathPrefix": "initiative-rhaistrat",
+  "collectionMode": "incremental"
 }
 ```
 
-For automatic ongoing collection, replace the example's fixed run prefix with
-`"pathPrefix": "initiative-rhaistrat"` and set
-`"collectionMode": "incremental"`.
+For Epic usage only, set `parser: ""`, `usageMode: "summary"`, and the stable
+Epic parent prefix. For Strategy result artifacts, set `parser: "strat_pipeline"`
+and `usageMode: "off"` (or `"summary"` to collect both kinds). The first
+incremental sync selects the newest run under that parent; later syncs select
+the saved run and newer siblings.
 
 Register/associate the scope with
 `PUT /plugins/aisdlc/connections/<aisdlc-connection-id>/scopes`.

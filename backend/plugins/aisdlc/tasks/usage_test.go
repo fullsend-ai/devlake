@@ -19,6 +19,7 @@ package tasks
 
 import (
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -114,6 +115,75 @@ func TestCurrentUsageMalformedCorrectionDoesNotResurrectOldCost(t *testing.T) {
 	require.Len(t, runs, 1)
 	require.Equal(t, malformed.ID, runs[0].Report.ID)
 	require.Nil(t, runs[0].Report.Totals.CostUSD)
+}
+
+func TestExtractUsageKeepsEarlierRunsAcrossIncrementalSyncs(t *testing.T) {
+	db, tx := mockdal.NewDal(t), mockdal.NewTransaction(t)
+	ctx := mockplugin.NewSubTaskContext(t)
+	cfg := &models.AisdlcScopeConfig{
+		TenantId: "tenant", SourceId: "source", StationId: "epic",
+		UsageMode: "summary", CollectionMode: models.CollectionModeIncremental, PathPrefix: "epic",
+	}
+	data := &AisdlcTaskData{Connection: &models.AisdlcConnection{}, Options: &AisdlcOptions{
+		FullName: "group/epic", ScopeConfig: cfg,
+	}}
+	data.Connection.ID = 7
+	ctx.On("GetData").Return(data)
+	ctx.On("GetDal").Return(db)
+
+	var raws []models.AisdlcRawFile
+	reports := make(map[string]models.AisdlcUsageReport)
+	pointers := make(map[string]models.AisdlcUsageRun)
+	db.On("All", mock.AnythingOfType("*[]models.AisdlcRawFile"), mock.Anything).Run(func(args mock.Arguments) {
+		*args[0].(*[]models.AisdlcRawFile) = append([]models.AisdlcRawFile(nil), raws...)
+	}).Return(nil)
+	db.On("Begin").Return(tx)
+	tx.On("CreateOrUpdate", mock.AnythingOfType("*models.AisdlcUsageReport")).Run(func(args mock.Arguments) {
+		row := *args[0].(*models.AisdlcUsageReport)
+		reports[row.Id] = row
+	}).Return(nil)
+	tx.On("Delete", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
+		if _, ok := args[0].(*models.AisdlcUsageRun); ok {
+			clear(pointers) // saveUsage replaces all current pointers for this project
+		}
+	}).Return(nil)
+	tx.On("Create", mock.Anything).Run(func(args mock.Arguments) {
+		if row, ok := args[0].(*models.AisdlcUsageRun); ok {
+			pointers[row.Id] = *row
+		}
+	}).Return(nil)
+	tx.On("Commit").Return(nil)
+	tx.On("Rollback").Return(nil)
+
+	file := usageTestFile(t)
+	var firstID string
+	for i, name := range []string{
+		"2026-11-25T21-08-19Z", "2026-11-26T21-08-19Z", "2026-11-27T21-08-19Z",
+	} {
+		raws = append(raws, models.AisdlcRawFile{
+			FilePath:    "epic/" + name + "/telemetry/usage.json",
+			BlobId:      "blob-" + name,
+			Body:        strings.ReplaceAll(file.Body, "18147874639", "1814787464"+strconv.Itoa(i)),
+			CollectedAt: file.CollectedAt.Add(time.Duration(i) * time.Hour),
+		})
+		require.Nil(t, ExtractUsage(ctx), "sync %d", i+1)
+		require.Len(t, pointers, i+1)
+		if i == 0 {
+			for _, row := range pointers {
+				firstID = row.Id
+			}
+		}
+		require.Contains(t, pointers, firstID, "earlier run must remain visible after sync %d", i+1)
+		require.Equal(t, "2.925981", *reports[pointers[firstID].ReportId].CostUSD)
+	}
+
+	// Narrowing the same scope to a single newer folder reproduces the staging
+	// symptom: report history remains, but the current-run pointer is removed.
+	cfg.PathPrefix = "epic/2026-11-27T21-08-19Z"
+	require.Nil(t, ExtractUsage(ctx))
+	require.Len(t, pointers, 1)
+	require.NotContains(t, pointers, firstID)
+	require.Len(t, reports, 3)
 }
 
 func TestExtractUsageContinuesAndWritesValidSiblings(t *testing.T) {
