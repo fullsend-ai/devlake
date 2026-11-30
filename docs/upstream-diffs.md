@@ -555,14 +555,20 @@ following entry).
 **Reason:** `config-ui` has `yarn test` (vitest) but CI only typechecked and
 linted it (`config-ui.yml`). The Go `test` job runs in `lake-builder`, which
 has no Node, so vitest is a sibling `ubuntu-latest` job. `config-ui/**` is on
-the pull_request path filter so UI-only PRs run this workflow.
+the pull_request path filter so UI-only PRs run this workflow. That filter is
+workflow-scoped, so a `changes` job skips `test` and `upload-coverage` unless
+the diff also touches backend paths (`**.go`, `**.py`, `**.sh`, workflows
+other than a pure `config-ui/**` change, and so on). Push to `main` and the
+nightly cron still run both jobs.
 
 **Upstream status:** N/A — upstream `test.yml` does not run config-ui tests.
 **Upstream PR:** none — not applicable
 **Owner:** @rsoaresd
 
-**Rebase notes:** Keep this job off the `lake-builder` container. `config-ui.yml`
-stays lint-only; do not duplicate `yarn test` there.
+**Rebase notes:** Keep the vitest job off the `lake-builder` container.
+`config-ui.yml` stays lint-only; do not duplicate `yarn test` there. Re-apply
+the `changes` job plus the `needs`/`if` on `test`, `upload-coverage`, and
+`config-ui`. Do not drop `config-ui/**` from the pull_request paths.
 
 ## config-ui: connection fields for owned plugins
 
