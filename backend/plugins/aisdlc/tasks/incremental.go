@@ -18,6 +18,7 @@ limitations under the License.
 package tasks
 
 import (
+	stderrors "errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -27,6 +28,21 @@ import (
 )
 
 const runTimestampLayout = "20060102-150405"
+
+// runLayoutError reports a repository layout that incremental collection cannot
+// order. It is a configuration problem, not a transport failure.
+type runLayoutError struct{ message string }
+
+func (e *runLayoutError) Error() string { return e.message }
+
+func newRunLayoutError(format string, args ...any) error {
+	return &runLayoutError{message: fmt.Sprintf(format, args...)}
+}
+
+func isRunLayoutError(err error) bool {
+	var layoutErr *runLayoutError
+	return stderrors.As(err, &layoutErr)
+}
 
 // runID finds a supported run directory, not a run-like filename.
 func runID(path string) string {
@@ -57,7 +73,7 @@ func compareRuns(a, b string) (int, error) {
 	}
 	aJob, bJob := strings.HasPrefix(a, "run-gitlab-job-"), strings.HasPrefix(b, "run-gitlab-job-")
 	if aJob != bJob {
-		return 0, fmt.Errorf("incremental AISDLC collection cannot order mixed timestamp and GitLab job run folders (%s, %s)", a, b)
+		return 0, newRunLayoutError("incremental AISDLC collection cannot order mixed timestamp and GitLab job run folders (%s, %s)", a, b)
 	}
 	if aJob {
 		aID, _ := strconv.ParseUint(strings.TrimPrefix(a, "run-gitlab-job-"), 10, 64)
@@ -90,7 +106,7 @@ func selectIncrementalRuns(entries []parse.TreeEntry, watermark string) ([]parse
 	for _, entry := range entries {
 		run := runID(entry.Path)
 		if run == "" {
-			return nil, "", fmt.Errorf("incremental AISDLC collection requires YYYYMMDD-HHMMSS or run-gitlab-job-<number> folders: %s", entry.Path)
+			return nil, "", newRunLayoutError("incremental AISDLC collection requires YYYYMMDD-HHMMSS or run-gitlab-job-<number> folders: %s", entry.Path)
 		}
 		if latest == "" {
 			latest = run

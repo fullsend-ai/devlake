@@ -142,6 +142,10 @@ func validateScopeConfig(cfg *models.AisdlcScopeConfig) errors.Error {
 	if cfg.UsageMode != "" && cfg.UsageMode != "off" && cfg.UsageMode != "summary" {
 		return errors.BadInput.New("usageMode must be off or summary")
 	}
+	if cfg.CollectionMode != "" && cfg.CollectionMode != models.CollectionModeFull &&
+		cfg.CollectionMode != models.CollectionModeIncremental {
+		return errors.BadInput.New("collectionMode must be full or incremental")
+	}
 	if cfg.Parser != parse.ParserRFE && cfg.Parser != parse.ParserStrat && !(cfg.Parser == "" && cfg.UsageEnabled()) {
 		return errors.BadInput.New(fmt.Sprintf("parser must be %s or %s, or empty with usageMode=summary", parse.ParserRFE, parse.ParserStrat))
 	}

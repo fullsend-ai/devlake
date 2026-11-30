@@ -136,6 +136,29 @@ func TestListIncrementalGitLabJobRunsDoesNotEnterOlderFolders(t *testing.T) {
 	require.NotContains(t, traversed, "RHAISTRAT/run-gitlab-job-9")
 }
 
+func TestListIncrementalBlobsWithoutRunDirectories(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Query().Get("path") {
+		case "RHAISTRAT":
+			_, _ = w.Write([]byte(`[{"path":"RHAISTRAT/notes","type":"tree"}]`))
+		case "RHAISTRAT/notes":
+			_, _ = w.Write([]byte(`[{"id":"readme","path":"RHAISTRAT/notes/README.md","type":"blob"}]`))
+		default:
+			t.Errorf("unexpected traversal: %s", r.URL.RawQuery)
+			_, _ = w.Write([]byte(`[]`))
+		}
+	}))
+	defer server.Close()
+	client := &GitlabClient{Base: server.URL, HTTP: server.Client(), Header: http.Header{}}
+
+	for _, watermark := range []string{"", "run-gitlab-job-100"} {
+		entries, latest, err := client.ListIncrementalBlobs(context.Background(), "group/results", "sha", "RHAISTRAT", parse.ParserStrat, false, watermark)
+		require.NoError(t, err)
+		require.Empty(t, entries)
+		require.Equal(t, watermark, latest)
+	}
+}
+
 func TestNewGitlabClientFallsBackToPrivateToken(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "" {

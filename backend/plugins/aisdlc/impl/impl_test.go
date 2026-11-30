@@ -40,6 +40,17 @@ func TestUsageScopeConfigurations(t *testing.T) {
 	}
 }
 
+func TestCollectionModeValidation(t *testing.T) {
+	for mode, valid := range map[string]bool{
+		"": true, "full": true, "incremental": true, "incremantal": false, "Incremental": false,
+	} {
+		cfg := &models.AisdlcScopeConfig{
+			TenantId: "tenant", SourceId: "source", StationId: "station", Parser: "rfe_assess", CollectionMode: mode,
+		}
+		require.Equal(t, valid, validateScopeConfig(cfg) == nil, "collectionMode %q", mode)
+	}
+}
+
 func TestUsageTablesRegistered(t *testing.T) {
 	checker := unithelper.NewTableInfoChecker(unithelper.TableInfoCheckerConfig{})
 	checker.FeedIn("../models", Aisdlc{}.GetTablesInfo)

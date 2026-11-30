@@ -149,9 +149,11 @@ func TestCollectIncrementalOnlyDownloadsSelectedRuns(t *testing.T) {
 		wantPending   string
 	}{
 		{"first sync seeds newest", nil, 1, "20261120-143311"},
+		// The pending run must stay at the original retry floor until a clean
+		// sync advances the watermark, so a repeated failure still retries it.
 		{"failed first sync retries original run", &models.AisdlcCheckpoint{
 			CollectionMode: "incremental", Branch: "main", PendingRun: "20261119-143311",
-		}, 2, "20261120-143311"},
+		}, 2, "20261119-143311"},
 		{"next sync includes watermark and newer", &models.AisdlcCheckpoint{
 			CollectionMode: "incremental", Branch: "main", RunWatermark: "20261119-143311",
 		}, 2, "20261120-143311"},

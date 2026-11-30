@@ -39,7 +39,13 @@ type AisdlcScopeConfig struct {
 // UsageEnabled is opt-in so existing station-only scopes retain their selection.
 func (s *AisdlcScopeConfig) UsageEnabled() bool { return s.UsageMode == "summary" }
 
-func (s *AisdlcScopeConfig) Incremental() bool { return s.CollectionMode == "incremental" }
+// Supported CollectionMode values. An empty value means CollectionModeFull.
+const (
+	CollectionModeFull        = "full"
+	CollectionModeIncremental = "incremental"
+)
+
+func (s *AisdlcScopeConfig) Incremental() bool { return s.CollectionMode == CollectionModeIncremental }
 
 func (AisdlcScopeConfig) TableName() string {
 	return "_tool_aisdlc_scope_configs"

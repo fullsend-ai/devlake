@@ -115,13 +115,25 @@ func CollectFiles(taskCtx plugin.SubTaskContext) errors.Error {
 		if !cfg.Incremental() {
 			_ = saveCheckpoint(db, data.Connection.ID, projectPath, commit, branch, downloadCounts{}, []string{listErr.Error()}, nil)
 		}
+		if isRunLayoutError(listErr) {
+			return errors.BadInput.Wrap(listErr, "gitlab tree")
+		}
 		return errors.Default.Wrap(listErr, "gitlab tree")
 	}
 	if state != nil {
+		// ListIncrementalBlobs already discovered and filtered the runs. This
+		// pass is a defensive check that every selected entry sits in a supported
+		// run folder at or after the floor; it must agree with the listing above.
 		var selectErr error
 		entries, state.pending, selectErr = selectIncrementalRuns(entries, state.floor())
 		if selectErr != nil {
 			return errors.BadInput.Wrap(selectErr, "select AISDLC runs")
+		}
+		// Until a clean sync advances the watermark, keep the original retry
+		// floor as the pending run. Otherwise a newer run would replace it and a
+		// run that keeps failing could fall below the next selection floor.
+		if state.watermark == "" && state.selectionFloor != "" {
+			state.pending = state.selectionFloor
 		}
 	}
 

@@ -118,6 +118,29 @@ func TestCheckDownloadsAdvancesOnlyAfterCleanIncrementalRun(t *testing.T) {
 	}
 }
 
+func TestCheckDownloadsAdvancesAcrossDigitBoundary(t *testing.T) {
+	db, ctx, task := mockdal.NewDal(t), mockplugin.NewSubTaskContext(t), mockplugin.NewTaskContext(t)
+	ctx.On("TaskContext").Return(task)
+	task.On("SyncPolicy").Return(nil)
+	ctx.On("GetData").Return(&AisdlcTaskData{
+		Connection: &models.AisdlcConnection{},
+		Options:    &AisdlcOptions{ScopeConfig: &models.AisdlcScopeConfig{CollectionMode: "incremental"}},
+	})
+	ctx.On("GetDal").Return(db)
+	db.On("First", mock.AnythingOfType("*models.AisdlcCheckpoint"), mock.Anything).Run(func(args mock.Arguments) {
+		*args[0].(*models.AisdlcCheckpoint) = models.AisdlcCheckpoint{
+			CollectionMode: "incremental",
+			FileCount:      1,
+			RunWatermark:   "run-gitlab-job-9",
+			PendingRun:     "run-gitlab-job-10",
+		}
+	}).Return(nil)
+	db.On("Update", mock.MatchedBy(func(row *models.AisdlcCheckpoint) bool {
+		return row.RunWatermark == "run-gitlab-job-10"
+	})).Return(nil).Once()
+	require.Nil(t, CheckDownloads(ctx))
+}
+
 func TestAppendCheckpointErrorBoundsExistingMessage(t *testing.T) {
 	db := mockdal.NewDal(t)
 	db.On("First", mock.AnythingOfType("*models.AisdlcCheckpoint"), mock.Anything).Run(func(args mock.Arguments) {

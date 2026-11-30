@@ -271,7 +271,7 @@ func (c *GitlabClient) ListIncrementalBlobs(
 					pending = append(pending, entry.Path)
 				}
 			} else if entry.Type == "blob" && len(parse.SelectPaths(parser, prefix, []parse.TreeEntry{entry}, usage)) > 0 {
-				return nil, "", fmt.Errorf("incremental AISDLC collection requires YYYYMMDD-HHMMSS or run-gitlab-job-<number> folders: %s", entry.Path)
+				return nil, "", newRunLayoutError("incremental AISDLC collection requires YYYYMMDD-HHMMSS or run-gitlab-job-<number> folders: %s", entry.Path)
 			}
 		}
 	}
@@ -280,6 +280,10 @@ func (c *GitlabClient) ListIncrementalBlobs(
 	var selected []parse.TreeEntry
 	// Discover runs first; never enter an older run folder. When seeding, check
 	// newest-first until one actually contains a selected artifact.
+	if len(runs) == 0 {
+		// No run folders yet: select nothing and keep the existing watermark.
+		return nil, watermark, nil
+	}
 	paths := make([]string, 0, len(runs))
 	for path := range runs {
 		paths = append(paths, path)
