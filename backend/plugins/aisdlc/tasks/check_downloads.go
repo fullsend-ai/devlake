@@ -63,5 +63,14 @@ func CheckDownloads(taskCtx plugin.SubTaskContext) errors.Error {
 		return errors.Default.New(fmt.Sprintf("all %d AISDLC usage summary downloads failed for %s; see checkpoint and logs",
 			checkpoint.SummaryFiles, data.Options.FullName))
 	}
+	// Only advance after extraction/linking and the download check succeed.
+	// A partial download failure must be retried, even when other files succeeded.
+	if data.Options.ScopeConfig.Incremental() && checkpoint.CollectionMode == "incremental" &&
+		checkpoint.DownloadFailures == 0 && checkpoint.PendingRun > checkpoint.RunWatermark {
+		checkpoint.RunWatermark = checkpoint.PendingRun
+		if err := taskCtx.GetDal().Update(checkpoint); err != nil {
+			return err
+		}
+	}
 	return nil
 }

@@ -132,11 +132,25 @@ export const AisdlcTransformation = ({ entities, transformation, setTransformati
               </Block>
               <Block
                 title="Path prefix"
-                description="Optional directory or file prefix. Use it to collect one batch instead of the whole tree."
+                description="Optional directory or file prefix. With incremental collection, use only a stable parent directory (not a run folder)."
               >
                 <Input
                   value={transformation.pathPrefix ?? ''}
                   onChange={(e) => setField('pathPrefix', e.target.value)}
+                />
+              </Block>
+              <Block
+                title="Collection mode"
+                description="Incremental: start with the newest timestamped or run-gitlab-job-<number> folder, then collect that run and newer runs on each sync. Full tree also collects historical folders."
+              >
+                <Select
+                  style={{ width: '100%' }}
+                  value={transformation.collectionMode || 'full'}
+                  options={[
+                    { label: 'Full tree', value: 'full' },
+                    { label: 'Incremental runs', value: 'incremental' },
+                  ]}
+                  onChange={(value) => setField('collectionMode', value)}
                 />
               </Block>
             </>

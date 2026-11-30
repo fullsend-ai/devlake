@@ -31,6 +31,8 @@ Both repositories keep immutable timestamped batch directories on the branch tip
 
 `RHAIRFE/current` and `RHAISTRAT/current` are symlinks to the latest batch. Skip any path segment named `current` or `latest` so the batch is stored once, under its timestamp directory.
 
+Opt-in `collectionMode: incremental` seeds from the newest selected `YYYYMMDD-HHMMSS` or `run-gitlab-job-<number>` run folder (the latter compares numeric GitLab job IDs). Mixed formats in one scope are rejected. The checkpoint watermark advances in `checkDownloads` only after extraction succeeds and no selected downloads failed. It lists parent directories at the branch tip without descending into historical run folders; it never walks commit history. Backdated/older-ID runs require a full-tree backfill.
+
 Observation identity is `source_id + blob sha + path + field selector + observation_kind`. A later commit that does not change the blob updates `collected_at` and does not add a row. `collected_at` is the time `collectFiles` last saw the blob in the tree. Extraction copies that time, so a raw file that has left the tree keeps its previous stamp.
 
 ## Field mapping

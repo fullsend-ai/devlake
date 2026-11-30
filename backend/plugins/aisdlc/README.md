@@ -38,9 +38,10 @@ The plugin does not receive live OTLP or download GitHub Actions artifacts.
 
 This is **branch-tip collection, not Git history traversal**. Historical run
 folders still present in the tree are collected. Files already collected remain
-available if subsequently removed from Git, with their previous last-seen time.
-The collector does not apply a blueprint date window to the repository tree;
-use `pathPrefix` to restrict a pilot or backfill.
+   available if subsequently removed from Git, with their previous last-seen time.
+   The collector does not apply a blueprint date window to the repository tree.
+   By default it collects the full tree; set `collectionMode: "incremental"` to
+   start at the newest run folder instead (see below).
 
 ## Configuration
 
@@ -68,15 +69,45 @@ use `pathPrefix` to restrict a pilot or backfill.
    - **Parser**: RFE assessment, Strategy pipeline, or **Usage summaries only**.
    - **Usage telemetry**: **Usage summaries** to enable collection.
    - **Branch**: empty uses the repository's default branch.
-   - **Path prefix**: optional directory or exact artifact path.
+    - **Path prefix**: optional directory or exact artifact path.
+    - **Collection mode**: Full tree (default), or Incremental runs.
 5. Save the scope configuration and run/schedule the project's blueprint.
 
 An empty result parser requires `usageMode: "summary"`. Existing configurations
 with missing/empty `usageMode`, or `"off"`, keep usage collection disabled.
 There is one scope per results repository per AISDLC connection; enable both
 result and usage collection on that scope rather than adding duplicate scopes.
-Repository discovery lists projects visible through the GitLab membership API.
-The API can register a known repository path directly if discovery omits it.
+ Repository discovery lists projects visible through the GitLab membership API.
+ The API can register a known repository path directly if discovery omits it.
+
+### Incremental runs
+
+Set `collectionMode: "incremental"` on the scope config (or choose
+**Incremental runs** in Config UI). The first sync downloads the newest selected
+run folder only. After a successful sync, the plugin remembers that run's
+directory name and selects it plus all newer run folders on
+subsequent syncs. Rechecking the last run allows corrected files and failed
+downloads to be retried; unchanged blobs are reused. Mixed download failures
+do not advance the watermark, so later syncs retry all pending runs.
+
+The run folder must be a valid timestamp such as
+`RHAISTRAT/20261118-143311/pipeline-data.json`, or a numeric GitLab job ID
+such as `RHAISTRAT/run-gitlab-job-18443744771/pipeline-data.json`. Timestamp
+folders are ordered by their names; GitLab job folders by numeric job ID.
+Mixed naming styles in one scope cannot be reliably ordered and fail with a
+configuration error rather than silently skipping runs. All selected artifacts
+must live under supported run folders. A `pathPrefix` can restrict collection to
+a stable parent directory (e.g. `RHAISTRAT`), but **not** to a specific run or
+file: a fixed run prefix cannot discover future siblings. If you change the
+branch, prefix, or switch from full-tree mode, the next incremental sync seeds
+from the newest run in the new selection. Older runs can still be collected by
+switching back to Full tree.
+
+The plugin lists parent directories at the current GitLab commit, but does
+not recursively list historical run directories or scan commit history in
+incremental mode. Runs published later with a timestamp **older** than the saved run
+watermark (or a GitLab job with an older job ID) are not automatically discovered;
+use Full tree to backfill them.
 
 ### Suggested producer configurations
 
@@ -122,9 +153,13 @@ Create a scope configuration with
   "parser": "",
   "usageMode": "summary",
   "branch": "main",
-  "pathPrefix": "initiative-rhaistrat/20261118-143311"
-}
+    "pathPrefix": "initiative-rhaistrat/20261118-143311"
+ }
 ```
+
+For automatic ongoing collection, replace the example's fixed run prefix with
+`"pathPrefix": "initiative-rhaistrat"` and set
+`"collectionMode": "incremental"`.
 
 Register/associate the scope with
 `PUT /plugins/aisdlc/connections/<aisdlc-connection-id>/scopes`.

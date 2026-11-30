@@ -24,6 +24,8 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -234,6 +236,101 @@ func (c *GitlabClient) ListBlobs(ctx context.Context, projectPath, ref, prefix, 
 		}
 		return parse.SelectPaths(parser, prefix, []parse.TreeEntry{entry}, usage...), nil
 	}
+	entries, err := c.listTree(ctx, projectPath, ref, prefix, true)
+	if err != nil {
+		return nil, err
+	}
+	return parse.SelectPaths(parser, prefix, entries, usage...), nil
+}
+
+// ListIncrementalBlobs discovers run directories without recursively listing
+// historical runs. It lists bodies only for the current watermark run and newer
+// runs (or the newest nonempty run when seeding).
+func (c *GitlabClient) ListIncrementalBlobs(
+	ctx context.Context, projectPath, ref, prefix, parser string, usage bool, watermark string,
+) ([]parse.TreeEntry, string, error) {
+	prefix = strings.Trim(prefix, "/")
+	pending := []string{prefix}
+	runs := make(map[string]string)
+	for len(pending) > 0 {
+		dir := pending[len(pending)-1]
+		pending = pending[:len(pending)-1]
+		entries, err := c.listTree(ctx, projectPath, ref, dir, false)
+		if err != nil {
+			return nil, "", err
+		}
+		for _, entry := range entries {
+			if entry.Mode == "120000" || strings.Contains("/"+entry.Path+"/", "/current/") ||
+				strings.Contains("/"+entry.Path+"/", "/latest/") {
+				continue
+			}
+			if entry.Type == "tree" {
+				if run := runID(entry.Path + "/artifact"); run != "" {
+					runs[entry.Path] = run
+				} else {
+					pending = append(pending, entry.Path)
+				}
+			} else if entry.Type == "blob" && len(parse.SelectPaths(parser, prefix, []parse.TreeEntry{entry}, usage)) > 0 {
+				return nil, "", fmt.Errorf("incremental AISDLC collection requires YYYYMMDD-HHMMSS or run-gitlab-job-<number> folders: %s", entry.Path)
+			}
+		}
+	}
+
+	var latest string
+	var selected []parse.TreeEntry
+	// Discover runs first; never enter an older run folder. When seeding, check
+	// newest-first until one actually contains a selected artifact.
+	paths := make([]string, 0, len(runs))
+	for path := range runs {
+		paths = append(paths, path)
+		if watermark != "" {
+			if _, err := compareRuns(runs[path], watermark); err != nil {
+				return nil, "", err
+			}
+		}
+	}
+	for _, path := range paths[1:] {
+		if _, err := compareRuns(runs[path], runs[paths[0]]); err != nil {
+			return nil, "", err
+		}
+	}
+	sort.Slice(paths, func(i, j int) bool {
+		cmp, _ := compareRuns(runs[paths[i]], runs[paths[j]])
+		if cmp == 0 {
+			return paths[i] < paths[j]
+		}
+		return cmp > 0
+	})
+	for _, path := range paths {
+		run := runs[path]
+		cmp, _ := compareRuns(run, watermark)
+		if watermark != "" && cmp < 0 {
+			continue
+		}
+		cmp, _ = compareRuns(run, latest)
+		if watermark == "" && latest != "" && cmp < 0 {
+			break
+		}
+		entries, err := c.ListBlobs(ctx, projectPath, ref, path, parser, usage)
+		if err != nil {
+			return nil, "", err
+		}
+		if len(entries) > 0 {
+			selected = append(selected, entries...)
+			cmp, _ = compareRuns(run, latest)
+			if latest == "" || cmp > 0 {
+				latest = run
+			}
+		}
+	}
+	cmp, _ := compareRuns(latest, watermark)
+	if latest == "" || (watermark != "" && cmp < 0) {
+		latest = watermark
+	}
+	return selected, latest, nil
+}
+
+func (c *GitlabClient) listTree(ctx context.Context, projectPath, ref, prefix string, recursive bool) ([]parse.TreeEntry, error) {
 	page := "1"
 	var entries []parse.TreeEntry
 	for i := 0; i < maxTreePages && page != ""; i++ {
@@ -241,7 +338,7 @@ func (c *GitlabClient) ListBlobs(ctx context.Context, projectPath, ref, prefix, 
 		query.Set("ref", ref)
 		query.Set("per_page", "100")
 		query.Set("page", page)
-		query.Set("recursive", "true")
+		query.Set("recursive", strconv.FormatBool(recursive))
 		if prefix != "" {
 			query.Set("path", prefix)
 		}
@@ -269,7 +366,7 @@ func (c *GitlabClient) ListBlobs(ctx context.Context, projectPath, ref, prefix, 
 	if page != "" {
 		return nil, fmt.Errorf("gitlab tree exceeds pagination limit")
 	}
-	return parse.SelectPaths(parser, prefix, entries, usage...), nil
+	return entries, nil
 }
 
 func (c *GitlabClient) fileEntry(ctx context.Context, projectPath, ref, filePath string) (parse.TreeEntry, error) {

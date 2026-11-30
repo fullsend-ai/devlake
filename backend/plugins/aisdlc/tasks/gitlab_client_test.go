@@ -96,6 +96,46 @@ func TestUsageSelectionAndDownloadLimits(t *testing.T) {
 	require.ErrorContains(t, err, "404")
 }
 
+func TestListIncrementalGitLabJobRunsDoesNotEnterOlderFolders(t *testing.T) {
+	var traversed []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path := r.URL.Query().Get("path")
+		traversed = append(traversed, path)
+		switch path {
+		case "RHAISTRAT":
+			_, _ = w.Write([]byte(`[
+				{"path":"RHAISTRAT/run-gitlab-job-9","type":"tree"},
+				{"path":"RHAISTRAT/run-gitlab-job-18443744771","type":"tree"},
+				{"path":"RHAISTRAT/run-gitlab-job-100","type":"tree"}
+			]`))
+		case "RHAISTRAT/run-gitlab-job-18443744771":
+			_, _ = w.Write([]byte(`[{"id":"new","path":"RHAISTRAT/run-gitlab-job-18443744771/pipeline-data.json","type":"blob"}]`))
+		case "RHAISTRAT/run-gitlab-job-100":
+			_, _ = w.Write([]byte(`[{"id":"middle","path":"RHAISTRAT/run-gitlab-job-100/pipeline-data.json","type":"blob"}]`))
+		default:
+			t.Errorf("unexpected historical run traversal: %s", path)
+			_, _ = w.Write([]byte(`[]`))
+		}
+	}))
+	defer server.Close()
+	client := &GitlabClient{Base: server.URL, HTTP: server.Client(), Header: http.Header{}}
+
+	entries, latest, err := client.ListIncrementalBlobs(context.Background(), "group/results", "sha", "RHAISTRAT", parse.ParserStrat, false, "")
+	require.NoError(t, err)
+	require.Equal(t, "run-gitlab-job-18443744771", latest)
+	require.Len(t, entries, 1)
+	require.Equal(t, "new", entries[0].ID)
+	require.NotContains(t, traversed, "RHAISTRAT/run-gitlab-job-9")
+	require.NotContains(t, traversed, "RHAISTRAT/run-gitlab-job-100")
+
+	traversed = nil
+	entries, latest, err = client.ListIncrementalBlobs(context.Background(), "group/results", "sha", "RHAISTRAT", parse.ParserStrat, false, "run-gitlab-job-100")
+	require.NoError(t, err)
+	require.Equal(t, "run-gitlab-job-18443744771", latest)
+	require.Len(t, entries, 2)
+	require.NotContains(t, traversed, "RHAISTRAT/run-gitlab-job-9")
+}
+
 func TestNewGitlabClientFallsBackToPrivateToken(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "" {

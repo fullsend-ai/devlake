@@ -584,6 +584,9 @@ connection-form files are shared with the section above; keep both sets of field
 
 The AISDLC scope configuration also exposes `usageMode` (`off` or `summary`)
 and a usage-only selection (empty result parser) for agentic telemetry ingestion.
+It also exposes `collectionMode` (`full` or `incremental`); incremental collection
+seeds from the newest timestamped or numeric GitLab-job run and remembers a
+successful run watermark.
 
 **Upstream status:** N/A — fork-only plugin.
 **Upstream PR:** none — not applicable

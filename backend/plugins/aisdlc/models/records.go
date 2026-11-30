@@ -46,6 +46,10 @@ type AisdlcCheckpoint struct {
 	ProjectPath      string `gorm:"type:varchar(255)"`
 	ExaminedRevision string `gorm:"type:varchar(64)"`
 	Branch           string `gorm:"type:varchar(255)"`
+	PathPrefix       string `gorm:"type:varchar(1024)"`
+	CollectionMode   string `gorm:"type:varchar(32)"`
+	RunWatermark     string `gorm:"type:varchar(64)"`
+	PendingRun       string `gorm:"type:varchar(64)"`
 	FileCount        int
 	DownloadFailures int
 	SummaryFiles     int

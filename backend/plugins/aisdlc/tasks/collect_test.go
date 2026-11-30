@@ -140,3 +140,96 @@ func TestCollectAllUsageDownloadsFail(t *testing.T) {
 		})
 	}
 }
+
+func TestCollectIncrementalOnlyDownloadsSelectedRuns(t *testing.T) {
+	for _, tt := range []struct {
+		name          string
+		prior         *models.AisdlcCheckpoint
+		wantDownloads int
+		wantPending   string
+	}{
+		{"first sync seeds newest", nil, 1, "20261120-143311"},
+		{"failed first sync retries original run", &models.AisdlcCheckpoint{
+			CollectionMode: "incremental", Branch: "main", PendingRun: "20261119-143311",
+		}, 2, "20261120-143311"},
+		{"next sync includes watermark and newer", &models.AisdlcCheckpoint{
+			CollectionMode: "incremental", Branch: "main", RunWatermark: "20261119-143311",
+		}, 2, "20261120-143311"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var downloads []string
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case r.URL.Path == "/user":
+					w.WriteHeader(http.StatusOK)
+				case strings.Contains(r.URL.Path, "/repository/commits/"):
+					_, _ = w.Write([]byte(`{"id":"commit"}`))
+				case strings.Contains(r.URL.Path, "/repository/tree"):
+					switch r.URL.Query().Get("path") {
+					case "":
+						_, _ = w.Write([]byte(`[{"path":"RHAIRFE","type":"tree","mode":"040000"}]`))
+					case "RHAIRFE":
+						_, _ = w.Write([]byte(`[
+							{"path":"RHAIRFE/20261118-143311","type":"tree","mode":"040000"},
+							{"path":"RHAIRFE/20261119-143311","type":"tree","mode":"040000"},
+							{"path":"RHAIRFE/20261120-143311","type":"tree","mode":"040000"}
+						]`))
+					case "RHAIRFE/20261119-143311":
+						_, _ = w.Write([]byte(`[{"id":"middle","path":"RHAIRFE/20261119-143311/RHAIRFE-2.result.md","type":"blob","mode":"100644"}]`))
+					case "RHAIRFE/20261120-143311":
+						_, _ = w.Write([]byte(`[{"id":"new","path":"RHAIRFE/20261120-143311/RHAIRFE-3.result.md","type":"blob","mode":"100644"}]`))
+					default:
+						t.Errorf("unexpected tree traversal: %s", r.URL.RawQuery)
+						_, _ = w.Write([]byte(`[]`))
+					}
+				default:
+					downloads = append(downloads, r.URL.Path)
+					_, _ = w.Write([]byte("result"))
+				}
+			}))
+			defer server.Close()
+
+			db, ctx := mockdal.NewDal(t), mockplugin.NewSubTaskContext(t)
+			data := &AisdlcTaskData{
+				Connection: &models.AisdlcConnection{GitlabConnectionId: 1},
+				Options: &AisdlcOptions{FullName: "group/results", ScopeConfig: &models.AisdlcScopeConfig{
+					Parser: "rfe_assess", Branch: "main", CollectionMode: "incremental",
+				}},
+			}
+			data.Connection.ID = 7
+			ctx.On("GetContext").Return(context.Background())
+			ctx.On("GetDal").Return(db)
+			ctx.On("GetLogger").Return(mocklog.NewLogger(t))
+			ctx.On("GetData").Return(data)
+			db.On("First", mock.AnythingOfType("*tasks.GitlabConnLookup"), mock.Anything).Run(func(args mock.Arguments) {
+				*args[0].(*GitlabConnLookup) = GitlabConnLookup{Endpoint: server.URL, Token: "test"}
+			}).Return(nil)
+			notFound := errors.NotFound.New("not found")
+			checkpointCall := db.On("First", mock.AnythingOfType("*models.AisdlcCheckpoint"), mock.Anything)
+			if tt.prior != nil {
+				checkpointCall.Run(func(args mock.Arguments) {
+					*args[0].(*models.AisdlcCheckpoint) = *tt.prior
+				}).Return(nil)
+			} else {
+				checkpointCall.Return(notFound)
+			}
+			db.On("First", mock.AnythingOfType("*models.AisdlcRawFile"), mock.Anything).Return(notFound)
+			db.On("IsErrorNotFound", notFound).Return(true)
+			db.On("CreateOrUpdate", mock.AnythingOfType("*models.AisdlcRawFile")).Return(nil).Times(tt.wantDownloads)
+			db.On("CreateOrUpdate", mock.MatchedBy(func(row *models.AisdlcCheckpoint) bool {
+				return row.FileCount == tt.wantDownloads && row.RunWatermark == func() string {
+					if tt.prior != nil {
+						return tt.prior.RunWatermark
+					}
+					return ""
+				}() && row.PendingRun == tt.wantPending
+			})).Return(nil).Once()
+
+			require.Nil(t, CollectFiles(ctx))
+			require.Len(t, downloads, tt.wantDownloads)
+			for _, path := range downloads {
+				require.NotContains(t, path, "20261118-143311")
+			}
+		})
+	}
+}

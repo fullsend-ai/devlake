@@ -27,5 +27,6 @@ func All() []plugin.MigrationScript {
 		&addNoPKColumns{},
 		&addUsage{},
 		&addDownloadFailureCounts{},
+		&addIncrementalCollection{},
 	}
 }

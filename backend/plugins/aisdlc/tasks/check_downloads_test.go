@@ -81,6 +81,43 @@ func TestCheckpointDiagnosticsBounded(t *testing.T) {
 	require.LessOrEqual(t, len(truncateCheckpoint(summary+"\n"+summary)), checkpointMessageBytes)
 }
 
+func TestCheckDownloadsAdvancesOnlyAfterCleanIncrementalRun(t *testing.T) {
+	for _, tt := range []struct {
+		name        string
+		failures    int
+		wantUpdates int
+	}{
+		{"successful", 0, 1},
+		{"partial download failure", 1, 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			db, ctx, task := mockdal.NewDal(t), mockplugin.NewSubTaskContext(t), mockplugin.NewTaskContext(t)
+			ctx.On("TaskContext").Return(task)
+			task.On("SyncPolicy").Return(nil)
+			ctx.On("GetData").Return(&AisdlcTaskData{
+				Connection: &models.AisdlcConnection{},
+				Options:    &AisdlcOptions{ScopeConfig: &models.AisdlcScopeConfig{CollectionMode: "incremental"}},
+			})
+			ctx.On("GetDal").Return(db)
+			db.On("First", mock.AnythingOfType("*models.AisdlcCheckpoint"), mock.Anything).Run(func(args mock.Arguments) {
+				*args[0].(*models.AisdlcCheckpoint) = models.AisdlcCheckpoint{
+					CollectionMode:   "incremental",
+					FileCount:        2,
+					DownloadFailures: tt.failures,
+					RunWatermark:     "20261118-143311",
+					PendingRun:       "20261120-143311",
+				}
+			}).Return(nil)
+			if tt.wantUpdates > 0 {
+				db.On("Update", mock.MatchedBy(func(row *models.AisdlcCheckpoint) bool {
+					return row.RunWatermark == "20261120-143311"
+				})).Return(nil).Once()
+			}
+			require.Nil(t, CheckDownloads(ctx))
+		})
+	}
+}
+
 func TestAppendCheckpointErrorBoundsExistingMessage(t *testing.T) {
 	db := mockdal.NewDal(t)
 	db.On("First", mock.AnythingOfType("*models.AisdlcCheckpoint"), mock.Anything).Run(func(args mock.Arguments) {
