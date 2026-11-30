@@ -90,9 +90,9 @@ subsequent syncs. Rechecking the last run allows corrected files and failed
 downloads to be retried; unchanged blobs are reused. Mixed download failures
 do not advance the watermark, so later syncs retry all pending runs.
 
-The run folder must be a valid timestamp such as
-`RHAISTRAT/20261118-143311/pipeline-data.json`, or a numeric GitLab job ID
-such as `RHAISTRAT/run-gitlab-job-18443744771/pipeline-data.json`. Timestamp
+Run folders must use a valid timestamp, as in `RHAIRFE/20261130-041109`,
+or a numeric GitLab job ID, as in
+`RHAISTRAT/run-gitlab-job-18443744771`. Timestamp
 folders are ordered by their names; GitLab job folders by numeric job ID.
 Mixed naming styles in one scope cannot be reliably ordered and fail with a
 configuration error rather than silently skipping runs. All selected artifacts
