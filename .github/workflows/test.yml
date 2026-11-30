@@ -59,12 +59,16 @@ jobs:
         fi
         base="${{ github.event.pull_request.base.sha }}"
         git fetch --no-tags --depth=1 origin "$base"
-        files=$(git diff --name-only "$base" HEAD)
-        printf '%s\n' "$files"
+        # -z: do not C-quote non-ASCII or control characters. A quoted
+        # "config-ui/…" path would miss config-ui/* and skip both jobs.
+        paths=$(mktemp)
+        trap 'rm -f "$paths"' EXIT
+        git diff -z --name-only "$base" HEAD > "$paths"
         backend=false
         frontend=false
-        while IFS= read -r f; do
+        while IFS= read -r -d '' f; do
           [ -n "$f" ] || continue
+          printf '%q\n' "$f"
           case "$f" in
             config-ui|config-ui/*|.github/workflows/test.yml)
               frontend=true
@@ -76,7 +80,7 @@ jobs:
               backend=true
               ;;
           esac
-        done < <(printf '%s\n' "$files")
+        done < "$paths"
         echo "backend=$backend" >> "$GITHUB_OUTPUT"
         echo "frontend=$frontend" >> "$GITHUB_OUTPUT"
 

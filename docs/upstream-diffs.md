@@ -568,7 +568,10 @@ nightly cron still run both jobs.
 **Rebase notes:** Keep the vitest job off the `lake-builder` container.
 `config-ui.yml` stays lint-only; do not duplicate `yarn test` there. Re-apply
 the `changes` job plus the `needs`/`if` on `test`, `upload-coverage`, and
-`config-ui`. Do not drop `config-ui/**` from the pull_request paths.
+`config-ui`. The path scan must use `git diff -z` (NUL-delimited, unquoted);
+`git diff --name-only` C-quotes non-ASCII and control characters and those
+paths then miss `config-ui/*`. Do not drop `config-ui/**` from the
+pull_request paths.
 
 ## config-ui: connection fields for owned plugins
 
