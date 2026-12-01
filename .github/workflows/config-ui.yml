@@ -27,11 +27,17 @@ on:
     paths:
       - 'config-ui/**'
       - '.github/workflows/config-ui.yml'
+
+permissions:
+  contents: read
+
 jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v7
+      with:
+        persist-credentials: false
     - name: Set up Node.js
       uses: actions/setup-node@v6
       with:

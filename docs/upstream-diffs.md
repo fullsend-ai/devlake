@@ -568,7 +568,9 @@ make `yarn test` exit 1.
 **Owner:** @rsoaresd
 
 **Rebase notes:** Keep `yarn test` in this workflow. Do not move it back into
-`test.yml`. Keep the antd `message` mock in `info.test.tsx`.
+`test.yml`. Keep the antd `message` mock in `info.test.tsx`. Keep
+`permissions: contents: read` and `persist-credentials: false` on checkout;
+the push trigger otherwise runs `yarn install` with the default token.
 
 ## config-ui: connection fields for owned plugins
 
