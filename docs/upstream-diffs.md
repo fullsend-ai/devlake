@@ -551,6 +551,7 @@ tests). Re-apply the `Custom plugins coverage` / artifact upload steps and the
 
 **Files:**
 - `.github/workflows/config-ui.yml`
+- `config-ui/vitest.setup.ts`
 
 **Reason:** `config-ui` has `yarn test` (vitest) but CI only typechecked and
 linted it. Path filters are workflow-scoped, so running vitest from
@@ -564,7 +565,9 @@ push to `main` and pull requests to `release-*`.
 **Owner:** @rsoaresd
 
 **Rebase notes:** Keep `yarn test` in this workflow. Do not move it back into
-`test.yml`.
+`test.yml`. `config-ui/vitest.setup.ts` must keep draining `setImmediate`
+after `cleanup()`, or React 19 throws `window is not defined` and `yarn test`
+exits 1.
 
 ## config-ui: connection fields for owned plugins
 
