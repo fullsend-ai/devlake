@@ -141,7 +141,7 @@ export const AisdlcTransformation = ({ entities, transformation, setTransformati
               </Block>
               <Block
                 title="Collection mode"
-                description="Incremental: start with the newest timestamped or run-gitlab-job-<number> folder, then collect that run and newer runs on each sync. Full tree also collects historical folders."
+                description="Incremental: after the first sync, only collect new runs. Full tree: collect every run folder, including historical ones. Incremental requires all run folders under the path prefix to use the same naming style. Changing the mode, branch, or path prefix restarts from the newest run."
               >
                 <Select
                   style={{ width: '100%' }}

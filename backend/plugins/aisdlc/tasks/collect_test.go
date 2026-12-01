@@ -141,6 +141,91 @@ func TestCollectAllUsageDownloadsFail(t *testing.T) {
 	}
 }
 
+// An interrupted first incremental sync must keep its starting run as the retry
+// floor, so a run published afterwards cannot replace it.
+func TestCollectIncrementalPersistsRetryFloorBeforeDownload(t *testing.T) {
+	var published []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/user":
+			w.WriteHeader(http.StatusOK)
+		case strings.Contains(r.URL.Path, "/repository/commits/"):
+			_, _ = w.Write([]byte(`{"id":"commit"}`))
+		case strings.Contains(r.URL.Path, "/repository/tree"):
+			switch r.URL.Query().Get("path") {
+			case "RHAIRFE":
+				runs := `{"path":"RHAIRFE/20261119-143311","type":"tree","mode":"040000"}`
+				for _, run := range published {
+					runs += `,{"path":"RHAIRFE/` + run + `","type":"tree","mode":"040000"}`
+				}
+				_, _ = w.Write([]byte(`[` + runs + `]`))
+			case "RHAIRFE/20261119-143311":
+				_, _ = w.Write([]byte(`[{"id":"first","path":"RHAIRFE/20261119-143311/RHAIRFE-1.result.md","type":"blob","mode":"100644"}]`))
+			case "RHAIRFE/20261120-143311":
+				_, _ = w.Write([]byte(`[{"id":"newer","path":"RHAIRFE/20261120-143311/RHAIRFE-2.result.md","type":"blob","mode":"100644"}]`))
+			default:
+				t.Errorf("unexpected tree traversal: %s", r.URL.RawQuery)
+				_, _ = w.Write([]byte(`[]`))
+			}
+		default:
+			_, _ = w.Write([]byte("result"))
+		}
+	}))
+	defer server.Close()
+
+	newContext := func(db *mockdal.Dal) *mockplugin.SubTaskContext {
+		data := &AisdlcTaskData{
+			Connection: &models.AisdlcConnection{GitlabConnectionId: 1},
+			Options: &AisdlcOptions{FullName: "group/results", ScopeConfig: &models.AisdlcScopeConfig{
+				Parser: "rfe_assess", Branch: "main", PathPrefix: "RHAIRFE", CollectionMode: "incremental",
+			}},
+		}
+		data.Connection.ID = 7
+		ctx := mockplugin.NewSubTaskContext(t)
+		ctx.On("GetContext").Return(context.Background())
+		ctx.On("GetDal").Return(db)
+		ctx.On("GetLogger").Return(mocklog.NewLogger(t))
+		ctx.On("GetData").Return(data)
+		db.On("First", mock.AnythingOfType("*tasks.GitlabConnLookup"), mock.Anything).Run(func(args mock.Arguments) {
+			*args[0].(*GitlabConnLookup) = GitlabConnLookup{Endpoint: server.URL, Token: "test"}
+		}).Return(nil)
+		return ctx
+	}
+	notFound := errors.NotFound.New("not found")
+
+	// First sync: the raw-file write fails after the retry floor was stored.
+	db := mockdal.NewDal(t)
+	var saved *models.AisdlcCheckpoint
+	db.On("First", mock.AnythingOfType("*models.AisdlcCheckpoint"), mock.Anything).Return(notFound)
+	db.On("First", mock.AnythingOfType("*models.AisdlcRawFile"), mock.Anything).Return(notFound)
+	db.On("IsErrorNotFound", notFound).Return(true)
+	db.On("CreateOrUpdate", mock.AnythingOfType("*models.AisdlcCheckpoint")).Run(func(args mock.Arguments) {
+		saved = args[0].(*models.AisdlcCheckpoint)
+	}).Return(nil).Once()
+	db.On("CreateOrUpdate", mock.AnythingOfType("*models.AisdlcRawFile")).Return(errors.Default.New("db down")).Once()
+	require.NotNil(t, CollectFiles(newContext(db)))
+	require.NotNil(t, saved)
+	require.Equal(t, "20261119-143311", saved.PendingRun)
+	require.Empty(t, saved.RunWatermark)
+	require.Equal(t, models.CollectionModeIncremental, saved.CollectionMode)
+	require.Equal(t, "RHAIRFE", saved.PathPrefix)
+	require.Equal(t, "main", saved.Branch)
+
+	// A newer run is published; the retry still starts from the original run.
+	published = []string{"20261120-143311"}
+	db = mockdal.NewDal(t)
+	db.On("First", mock.AnythingOfType("*models.AisdlcCheckpoint"), mock.Anything).Run(func(args mock.Arguments) {
+		*args[0].(*models.AisdlcCheckpoint) = *saved
+	}).Return(nil)
+	db.On("First", mock.AnythingOfType("*models.AisdlcRawFile"), mock.Anything).Return(notFound)
+	db.On("IsErrorNotFound", notFound).Return(true)
+	db.On("CreateOrUpdate", mock.AnythingOfType("*models.AisdlcRawFile")).Return(nil).Twice()
+	db.On("CreateOrUpdate", mock.MatchedBy(func(row *models.AisdlcCheckpoint) bool {
+		return row.FileCount == 2 && row.PendingRun == "20261119-143311" && row.RunWatermark == ""
+	})).Return(nil).Once()
+	require.Nil(t, CollectFiles(newContext(db)))
+}
+
 func TestCollectIncrementalOnlyDownloadsSelectedRuns(t *testing.T) {
 	for _, tt := range []struct {
 		name          string
@@ -218,6 +303,12 @@ func TestCollectIncrementalOnlyDownloadsSelectedRuns(t *testing.T) {
 			db.On("First", mock.AnythingOfType("*models.AisdlcRawFile"), mock.Anything).Return(notFound)
 			db.On("IsErrorNotFound", notFound).Return(true)
 			db.On("CreateOrUpdate", mock.AnythingOfType("*models.AisdlcRawFile")).Return(nil).Times(tt.wantDownloads)
+			if tt.prior == nil {
+				// A first selection persists its retry floor before downloading.
+				db.On("CreateOrUpdate", mock.MatchedBy(func(row *models.AisdlcCheckpoint) bool {
+					return row.FileCount == 0 && row.RunWatermark == "" && row.PendingRun == tt.wantPending
+				})).Return(nil).Once()
+			}
 			db.On("CreateOrUpdate", mock.MatchedBy(func(row *models.AisdlcCheckpoint) bool {
 				return row.FileCount == tt.wantDownloads && row.RunWatermark == func() string {
 					if tt.prior != nil {

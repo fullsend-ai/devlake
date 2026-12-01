@@ -259,6 +259,13 @@ func (c *GitlabClient) ListIncrementalBlobs(
 		if err != nil {
 			return nil, "", err
 		}
+		// A tree listing of a file path is empty. Ask for file metadata so a
+		// file prefix is rejected, while a dotted directory name is accepted.
+		if len(entries) == 0 && dir == prefix && prefix != "" {
+			if _, fileErr := c.fileEntry(ctx, projectPath, ref, prefix); fileErr == nil {
+				return nil, "", newRunLayoutError("incremental AISDLC collection requires a stable parent directory pathPrefix, not a file path: %s", prefix)
+			}
+		}
 		for _, entry := range entries {
 			if entry.Mode == "120000" || strings.Contains("/"+entry.Path+"/", "/current/") ||
 				strings.Contains("/"+entry.Path+"/", "/latest/") {

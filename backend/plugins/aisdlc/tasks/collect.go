@@ -72,9 +72,8 @@ func CollectFiles(taskCtx plugin.SubTaskContext) errors.Error {
 	}
 	var previous *models.AisdlcCheckpoint
 	if cfg.Incremental() {
-		if cfg.PathPrefix != "" && (runID(strings.Trim(cfg.PathPrefix, "/")+"/artifact") != "" ||
-			strings.Contains(pathBase(cfg.PathPrefix), ".")) {
-			return errors.BadInput.New("incremental AISDLC collection requires a stable parent directory pathPrefix, not a run or file path")
+		if cfg.PathPrefix != "" && runID(strings.Trim(cfg.PathPrefix, "/")+"/artifact") != "" {
+			return errors.BadInput.New("incremental AISDLC collection requires a stable parent directory pathPrefix, not a run path")
 		}
 		previous = &models.AisdlcCheckpoint{}
 		loadErr := db.First(previous, dal.Where(
@@ -90,7 +89,7 @@ func CollectFiles(taskCtx plugin.SubTaskContext) errors.Error {
 	var state *incrementalState
 	if cfg.Incremental() {
 		state = &incrementalState{pathPrefix: cfg.PathPrefix}
-		if previous != nil && previous.CollectionMode == "incremental" &&
+		if previous != nil && previous.CollectionMode == models.CollectionModeIncremental &&
 			previous.Branch == branch && previous.PathPrefix == cfg.PathPrefix {
 			state.watermark = previous.RunWatermark
 			// A first sync with partial failures has no successful watermark yet.
@@ -134,6 +133,14 @@ func CollectFiles(taskCtx plugin.SubTaskContext) errors.Error {
 		// run that keeps failing could fall below the next selection floor.
 		if state.watermark == "" && state.selectionFloor != "" {
 			state.pending = state.selectionFloor
+		}
+		// Persist the retry floor of a first selection before downloading, so an
+		// interrupted first sync cannot lose its starting run to a newer one.
+		// RunWatermark stays empty until CheckDownloads succeeds.
+		if state.watermark == "" && state.selectionFloor == "" && state.pending != "" {
+			if saveErr := saveCheckpoint(db, data.Connection.ID, projectPath, commit, branch, downloadCounts{}, nil, state); saveErr != nil {
+				return saveErr
+			}
 		}
 	}
 
@@ -249,7 +256,7 @@ func saveCheckpoint(db dal.Dal, connectionID uint64, projectPath, commit, branch
 		CollectedAt:      time.Now().UTC(),
 	}
 	if state != nil {
-		row.CollectionMode = "incremental"
+		row.CollectionMode = models.CollectionModeIncremental
 		row.PathPrefix = state.pathPrefix
 		row.RunWatermark = state.watermark
 		row.PendingRun = state.pending

@@ -214,3 +214,40 @@ func TestNewGitlabClientFallsBackToPrivateToken(t *testing.T) {
 		t.Fatalf("header = %v", client.Header)
 	}
 }
+
+func TestListIncrementalBlobsAcceptsDottedParentDirectory(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Query().Get("path") {
+		case "results.v2":
+			_, _ = w.Write([]byte(`[{"path":"results.v2/run-gitlab-job-100","type":"tree"}]`))
+		case "results.v2/run-gitlab-job-100":
+			_, _ = w.Write([]byte(`[{"id":"new","path":"results.v2/run-gitlab-job-100/pipeline-data.json","type":"blob"}]`))
+		default:
+			t.Errorf("unexpected request: %s", r.URL.String())
+			_, _ = w.Write([]byte(`[]`))
+		}
+	}))
+	defer server.Close()
+	client := &GitlabClient{Base: server.URL, HTTP: server.Client(), Header: http.Header{}}
+
+	entries, latest, err := client.ListIncrementalBlobs(context.Background(), "group/results", "sha", "results.v2", parse.ParserStrat, false, "")
+	require.NoError(t, err)
+	require.Equal(t, "run-gitlab-job-100", latest)
+	require.Len(t, entries, 1)
+}
+
+func TestListIncrementalBlobsRejectsFilePrefix(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "/repository/files/") {
+			_, _ = w.Write([]byte(`{"file_path":"results/pipeline-data.json","blob_id":"file"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`[]`))
+	}))
+	defer server.Close()
+	client := &GitlabClient{Base: server.URL, HTTP: server.Client(), Header: http.Header{}}
+
+	_, _, err := client.ListIncrementalBlobs(context.Background(), "group/results", "sha", "results/pipeline-data.json", parse.ParserStrat, false, "")
+	require.Error(t, err)
+	require.True(t, isRunLayoutError(err))
+}
