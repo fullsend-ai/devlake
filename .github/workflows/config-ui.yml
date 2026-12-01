@@ -23,7 +23,7 @@ on:
       - 'config-ui/**'
       - '.github/workflows/config-ui.yml'
   pull_request:
-    branches: [ main, release-* ]
+    branches: [ main ]
     paths:
       - 'config-ui/**'
       - '.github/workflows/config-ui.yml'
