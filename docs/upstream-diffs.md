@@ -551,23 +551,24 @@ tests). Re-apply the `Custom plugins coverage` / artifact upload steps and the
 
 **Files:**
 - `.github/workflows/config-ui.yml`
-- `config-ui/vitest.setup.ts`
+- `config-ui/src/routes/pipeline/components/info.test.tsx`
 
 **Reason:** `config-ui` has `yarn test` (vitest) but CI only typechecked and
 linted it. Path filters are workflow-scoped, so running vitest from
 `test.yml` either started the lake-builder job on UI-only pulls or needed a
 custom diff classifier. `config-ui.yml` already installs Node and triggers on
 `config-ui/**`. The same job runs `yarn test` after lint. Triggers also cover
-push to `main` and pull requests to `release-*`.
+push to `main` and pull requests to `release-*`. The pipeline rerun test
+mocks antd `message`: a real `message.success` mounts `Notification` and
+`CSSMotion`, which schedule React updates after Vitest deletes `window` and
+make `yarn test` exit 1.
 
 **Upstream status:** N/A — upstream `config-ui.yml` does not run vitest.
 **Upstream PR:** none — not applicable
 **Owner:** @rsoaresd
 
 **Rebase notes:** Keep `yarn test` in this workflow. Do not move it back into
-`test.yml`. `config-ui/vitest.setup.ts` must keep draining `setImmediate`
-after `cleanup()`, or React 19 throws `window is not defined` and `yarn test`
-exits 1.
+`test.yml`. Keep the antd `message` mock in `info.test.tsx`.
 
 ## config-ui: connection fields for owned plugins
 

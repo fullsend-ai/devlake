@@ -19,14 +19,6 @@
 import { afterEach } from 'vitest';
 import { cleanup } from '@testing-library/react';
 
-afterEach(async () => {
+afterEach(() => {
   cleanup();
-  // React 19 runs performWorkOnRoot from setImmediate. If that pass yields,
-  // performWorkUntilDeadline queues another setImmediate. One await returns
-  // before the follow-up, and Vitest has already deleted window.
-  for (let i = 0; i < 2; i += 1) {
-    await new Promise((resolve) => {
-      setImmediate(resolve);
-    });
-  }
 });
