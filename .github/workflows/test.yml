@@ -32,61 +32,11 @@ on:
       - '**/go.sum'
       - '.github/workflows/*.yml'
       - 'test/**'
-      - 'config-ui/**'
   schedule:
     - cron: '0 0 * * *' # run ci every night
 
 jobs:
-  # Path filters apply to the whole workflow. A config-ui-only pull request
-  # must not start the lake-builder job. Push to main and the nightly cron
-  # still run both jobs.
-  changes:
-    runs-on: ubuntu-latest
-    outputs:
-      backend: ${{ steps.set.outputs.backend }}
-      frontend: ${{ steps.set.outputs.frontend }}
-    steps:
-    - name: Checkout code
-      uses: actions/checkout@v7
-    - name: Detect changed paths
-      id: set
-      run: |
-        set -euo pipefail
-        if [ "${{ github.event_name }}" != "pull_request" ]; then
-          echo "backend=true" >> "$GITHUB_OUTPUT"
-          echo "frontend=true" >> "$GITHUB_OUTPUT"
-          exit 0
-        fi
-        base="${{ github.event.pull_request.base.sha }}"
-        git fetch --no-tags --depth=1 origin "$base"
-        # -z: do not C-quote non-ASCII or control characters. A quoted
-        # "config-ui/…" path would miss config-ui/* and skip both jobs.
-        paths=$(mktemp)
-        trap 'rm -f "$paths"' EXIT
-        git diff -z --name-only "$base" HEAD > "$paths"
-        backend=false
-        frontend=false
-        while IFS= read -r -d '' f; do
-          [ -n "$f" ] || continue
-          printf '%q\n' "$f"
-          case "$f" in
-            config-ui|config-ui/*|.github/workflows/test.yml)
-              frontend=true
-              ;;
-          esac
-          case "$f" in
-            config-ui|config-ui/*) ;;
-            *.go|*.py|*.toml|*.sh|Makefile|*/Makefile|go.mod|*/go.mod|go.sum|*/go.sum|.github/workflows/*.yml|.github/workflows/*.yaml|test|test/*)
-              backend=true
-              ;;
-          esac
-        done < "$paths"
-        echo "backend=$backend" >> "$GITHUB_OUTPUT"
-        echo "frontend=$frontend" >> "$GITHUB_OUTPUT"
-
   test:
-    needs: changes
-    if: needs.changes.outputs.backend == 'true'
     strategy:
       matrix:
         os: [ubuntu-latest]
@@ -148,7 +98,7 @@ jobs:
   # Fork-only: upload from the Ubuntu runner so codecov-action has gpg.
   upload-coverage:
     needs: test
-    if: ${{ !cancelled() && (needs.test.result == 'success' || needs.test.result == 'failure') }}
+    if: always() && needs.test.result != 'cancelled'
     runs-on: ubuntu-latest
     permissions:
       id-token: write
@@ -177,23 +127,3 @@ jobs:
         flags: unit-tests-python
         directory: backend/python/coverage
         fail_ci_if_error: false
-
-  # Separate from the lake-builder job: that image has no Node, and vitest
-  # does not need libgit2 / Go.
-  config-ui:
-    needs: changes
-    if: needs.changes.outputs.frontend == 'true'
-    runs-on: ubuntu-latest
-    steps:
-    - name: Checkout code
-      uses: actions/checkout@v7
-    - name: Set up Node.js
-      uses: actions/setup-node@v6
-      with:
-        node-version: '24'
-        cache: 'yarn'
-        cache-dependency-path: config-ui/yarn.lock
-    - name: Install dependencies
-      run: cd config-ui && yarn install --immutable
-    - name: Unit tests
-      run: cd config-ui && yarn test

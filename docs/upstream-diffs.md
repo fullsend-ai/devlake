@@ -543,35 +543,28 @@ coverage artifacts are uploaded from a follow-on `ubuntu-latest` job with OIDC.
 
 **Rebase notes:** Keep the `test` job aligned with upstream (container, unit
 tests). Re-apply the `Custom plugins coverage` / artifact upload steps and the
-`upload-coverage` job after upstream workflow changes. Also re-apply the
-`config-ui/**` pull_request path and the `config-ui` vitest job (see the
-following entry).
+`upload-coverage` job after upstream workflow changes. Do not add a
+`config-ui/**` path or a vitest job here; frontend tests live in
+`config-ui.yml`.
 
-## ci: config-ui vitest in the unit-test workflow
+## ci: config-ui vitest in the config-ui workflow
 
 **Files:**
-- `.github/workflows/test.yml`
+- `.github/workflows/config-ui.yml`
 
 **Reason:** `config-ui` has `yarn test` (vitest) but CI only typechecked and
-linted it (`config-ui.yml`). The Go `test` job runs in `lake-builder`, which
-has no Node, so vitest is a sibling `ubuntu-latest` job. `config-ui/**` is on
-the pull_request path filter so UI-only PRs run this workflow. That filter is
-workflow-scoped, so a `changes` job skips `test` and `upload-coverage` unless
-the diff also touches backend paths (`**.go`, `**.py`, `**.sh`, workflows
-other than a pure `config-ui/**` change, and so on). Push to `main` and the
-nightly cron still run both jobs.
+linted it. Path filters are workflow-scoped, so running vitest from
+`test.yml` either started the lake-builder job on UI-only pulls or needed a
+custom diff classifier. `config-ui.yml` already installs Node and triggers on
+`config-ui/**`. The same job runs `yarn test` after lint. Triggers also cover
+push to `main` and pull requests to `release-*`.
 
-**Upstream status:** N/A — upstream `test.yml` does not run config-ui tests.
+**Upstream status:** N/A — upstream `config-ui.yml` does not run vitest.
 **Upstream PR:** none — not applicable
 **Owner:** @rsoaresd
 
-**Rebase notes:** Keep the vitest job off the `lake-builder` container.
-`config-ui.yml` stays lint-only; do not duplicate `yarn test` there. Re-apply
-the `changes` job plus the `needs`/`if` on `test`, `upload-coverage`, and
-`config-ui`. The path scan must use `git diff -z` (NUL-delimited, unquoted);
-`git diff --name-only` C-quotes non-ASCII and control characters and those
-paths then miss `config-ui/*`. Do not drop `config-ui/**` from the
-pull_request paths.
+**Rebase notes:** Keep `yarn test` in this workflow. Do not move it back into
+`test.yml`.
 
 ## config-ui: connection fields for owned plugins
 
