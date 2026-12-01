@@ -557,8 +557,9 @@ tests). Re-apply the `Custom plugins coverage` / artifact upload steps and the
 linted it. Path filters are workflow-scoped, so running vitest from
 `test.yml` either started the lake-builder job on UI-only pulls or needed a
 custom diff classifier. `config-ui.yml` already installs Node and triggers on
-`config-ui/**`. The same job runs `yarn test` after lint. Triggers also cover
-push to `main` and pull requests to `release-*`. The pipeline rerun test
+`config-ui/**`. The same job runs `yarn test` after lint. Triggers are push
+to `main` and pull requests targeting `main`. Pull requests to `release-*`
+do not run this workflow. The pipeline rerun test
 mocks antd `message`: a real `message.success` mounts `Notification` and
 `CSSMotion`, which schedule React updates after Vitest deletes `window` and
 make `yarn test` exit 1.
