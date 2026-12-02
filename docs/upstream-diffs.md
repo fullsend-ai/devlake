@@ -11,6 +11,21 @@ not modifications, and are not tracked here.
 `jira_snowflake/tasks/convert_*.go` are adapted copies of `jira/tasks/` convertors — see the
 [jira_snowflake AGENTS.md](../backend/plugins/jira_snowflake/AGENTS.md) for the diff details.
 
+## Codecov e2e connection diagnostics
+
+**Files:**
+- `e2e/codecov-flow.spec.ts`
+
+**Reason:** Report the HTTP status and redacted DevLake error details when the
+Codecov connection check fails in CI, instead of only reporting a failed assertion.
+
+**Upstream status:** N/A — fork-only Codecov e2e flow
+**Upstream PR:** none
+**Owner:** @fmuntean
+
+**Rebase notes:** Keep token redaction if the Codecov connection test is moved
+or its failure diagnostics change.
+
 ## gitextractor: ForceFullClone / FORCE_FULL_GIT_HISTORY
 
 **Files:**

@@ -106,7 +106,13 @@ test.describe.serial('Codecov Plugin Full Flow', () => {
     const api = await request.newContext({ baseURL: API });
     const resp = await api.post(`/plugins/codecov/connections/${state.connectionId}/test`);
     const body = await resp.json();
-    expect(resp.ok()).toBeTruthy();
+    if (!resp.ok()) {
+      const details = [body.message, ...(Array.isArray(body.causes) ? body.causes : [])]
+        .filter(Boolean)
+        .join('; ');
+      const safeDetails = TOKEN ? details.replaceAll(TOKEN, '[REDACTED]') : details;
+      throw new Error(`Codecov connection test failed (HTTP ${resp.status()}): ${safeDetails}`);
+    }
     expect(body.success).toBe(true);
     console.log('Test connection: OK');
   });
