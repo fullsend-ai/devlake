@@ -141,9 +141,10 @@ export const AisdlcTransformation = ({ entities, transformation, setTransformati
               </Block>
               <Block
                 title="Collection mode"
-                description="Incremental: after the first sync, only collect new runs. Full tree: collect every run folder, including historical ones. Incremental requires all run folders under the path prefix to use the same naming style. Changing the mode, branch, or path prefix restarts from the newest run."
+                description="Incremental: start at the newest run, then collect new runs. Full tree: collect every run folder. If run folder names differ, choose a run style below. Changing the mode, branch, path prefix, or run style restarts from the newest matching run."
               >
                 <Select
+                  aria-label="Collection mode"
                   style={{ width: '100%' }}
                   value={transformation.collectionMode || 'full'}
                   options={[
@@ -153,6 +154,24 @@ export const AisdlcTransformation = ({ entities, transformation, setTransformati
                   onChange={(value) => setField('collectionMode', value)}
                 />
               </Block>
+              {(transformation.collectionMode || 'full') === 'incremental' && (
+                <Block
+                  title="Run style"
+                  description="Auto rejects mixed folder styles. GitLab job IDs ignores timestamp folders under the same prefix. Timestamp ignores job folders; different timestamp formats still cannot be ordered together."
+                >
+                  <Select
+                    aria-label="Run style"
+                    style={{ width: '100%' }}
+                    value={transformation.runStyle || ''}
+                    options={[
+                      { label: 'Auto (reject mixed styles)', value: '' },
+                      { label: 'GitLab job IDs', value: 'job' },
+                      { label: 'Timestamp folders', value: 'timestamp' },
+                    ]}
+                    onChange={(value) => setField('runStyle', value)}
+                  />
+                </Block>
+              )}
             </>
           ),
         },

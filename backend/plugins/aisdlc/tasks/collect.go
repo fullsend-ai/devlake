@@ -88,9 +88,10 @@ func CollectFiles(taskCtx plugin.SubTaskContext) errors.Error {
 	}
 	var state *incrementalState
 	if cfg.Incremental() {
-		state = &incrementalState{pathPrefix: cfg.PathPrefix}
+		state = &incrementalState{pathPrefix: cfg.PathPrefix, runStyle: cfg.RunStyle}
 		if previous != nil && previous.CollectionMode == models.CollectionModeIncremental &&
-			previous.Branch == branch && previous.PathPrefix == cfg.PathPrefix {
+			previous.Branch == branch && previous.PathPrefix == cfg.PathPrefix &&
+			previous.RunStyle == cfg.RunStyle {
 			state.watermark = previous.RunWatermark
 			// A first sync with partial failures has no successful watermark yet.
 			// Keep its original starting run so a newer publication cannot
@@ -107,7 +108,7 @@ func CollectFiles(taskCtx plugin.SubTaskContext) errors.Error {
 		entries, listErr = client.ListBlobs(ctx, projectPath, commit, cfg.PathPrefix, cfg.Parser, cfg.UsageEnabled())
 	} else {
 		entries, state.pending, listErr = client.ListIncrementalBlobs(
-			ctx, projectPath, commit, cfg.PathPrefix, cfg.Parser, cfg.UsageEnabled(), state.floor(),
+			ctx, projectPath, commit, cfg.PathPrefix, cfg.Parser, cfg.UsageEnabled(), state.floor(), cfg.RunStyle,
 		)
 	}
 	if listErr != nil {
@@ -206,6 +207,7 @@ func CollectFiles(taskCtx plugin.SubTaskContext) errors.Error {
 
 type incrementalState struct {
 	pathPrefix     string
+	runStyle       string
 	watermark      string
 	selectionFloor string
 	pending        string
@@ -258,6 +260,7 @@ func saveCheckpoint(db dal.Dal, connectionID uint64, projectPath, commit, branch
 	if state != nil {
 		row.CollectionMode = models.CollectionModeIncremental
 		row.PathPrefix = state.pathPrefix
+		row.RunStyle = state.runStyle
 		row.RunWatermark = state.watermark
 		row.PendingRun = state.pending
 	}

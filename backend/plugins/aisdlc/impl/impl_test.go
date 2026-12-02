@@ -51,6 +51,19 @@ func TestCollectionModeValidation(t *testing.T) {
 	}
 }
 
+func TestRunStyleValidation(t *testing.T) {
+	for style, valid := range map[string]bool{
+		"": true, models.RunStyleJob: true, models.RunStyleTimestamp: true,
+		"jobs": false, "Timestamp": false,
+	} {
+		cfg := &models.AisdlcScopeConfig{
+			TenantId: "tenant", SourceId: "source", StationId: "station",
+			Parser: "strat_pipeline", CollectionMode: models.CollectionModeIncremental, RunStyle: style,
+		}
+		require.Equal(t, valid, validateScopeConfig(cfg) == nil, "runStyle %q", style)
+	}
+}
+
 func TestUsageTablesRegistered(t *testing.T) {
 	checker := unithelper.NewTableInfoChecker(unithelper.TableInfoCheckerConfig{})
 	checker.FeedIn("../models", Aisdlc{}.GetTablesInfo)

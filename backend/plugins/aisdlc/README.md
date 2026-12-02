@@ -70,7 +70,8 @@ start at the newest run folder instead (see below).
    - **Usage telemetry**: **Usage summaries** to enable collection.
    - **Branch**: empty uses the repository's default branch.
    - **Path prefix**: optional directory or exact artifact path.
-   - **Collection mode**: Full tree (default), or Incremental runs.
+    - **Collection mode**: Full tree (default), or Incremental runs.
+    - **Run style** (incremental only): Auto (default), GitLab job IDs, or Timestamp folders.
 5. Save the scope configuration and run/schedule the project's blueprint.
 
 An empty result parser requires `usageMode: "summary"`. Existing configurations
@@ -94,14 +95,20 @@ Run folders must use a valid timestamp, as in `RHAIRFE/20261130-041109`
 or `epic/2026-11-26T21-08-19Z` (Epic Decomposer), or a numeric GitLab job ID,
 as in `RHAISTRAT/run-gitlab-job-18443744771`. Each timestamp
 style is ordered by its names; GitLab job folders by numeric job ID.
-Mixed naming styles in one scope cannot be reliably ordered and fail with a
-configuration error rather than silently skipping runs. All selected artifacts
+By default, mixed naming styles in one scope fail with a configuration error
+rather than silently skipping runs. Set `runStyle: "job"` to collect only
+`run-gitlab-job-<number>` folders under a stable parent such as `RHAISTRAT`,
+even when older timestamp folders remain alongside them. Set
+`runStyle: "timestamp"` to ignore job folders instead. The two timestamp
+formats still cannot be ordered against each other; select a parent containing
+only one timestamp format. Run-style selection has no effect in Full tree mode.
+All selected artifacts
 must live under supported run folders. Configure `pathPrefix` as the stable
 parent of the runs for this station (e.g. `initiative-rhaistrat`, `epic`, or
 `RHAISTRAT`); the plugin finds the newest folder and remembers its own
 watermark. Do **not** configure a specific run or file: a fixed run prefix
-cannot discover future siblings. If you change the
-branch, prefix, or switch from full-tree mode, the next incremental sync seeds
+cannot discover future siblings. If you change the branch, prefix, run style,
+or switch from full-tree mode, the next incremental sync seeds
 from the newest run in the new selection. Older runs can still be collected by
 switching back to Full tree.
 
@@ -126,7 +133,7 @@ Repository paths below share `redhat/rhel-ai/agentic-ci/`.
 | `rfe-assess-data` | `rfe_assess` | `off` | `RHAIRFE` |
 | `rfe-autofixer-results` | empty | `summary` | `initiative-rhaistrat` |
 | `epic-decomposer-results` | empty | `summary` | `epic` (if runs are under `epic/`) |
-| `strat-pipeline-data` | `strat_pipeline` | `summary` | `RHAISTRAT` |
+| `strat-pipeline-data` | `strat_pipeline` | `summary` | `RHAISTRAT` (set `runStyle: "job"` if timestamp folders remain) |
 
 Use the directories actually published by each producer; prefixes are not
 hardcoded. RFE and Initiative runs can share a repository. A scope has one
@@ -168,7 +175,8 @@ Create a scope configuration with
 
 For Epic usage only, set `parser: ""`, `usageMode: "summary"`, and the stable
 Epic parent prefix. For Strategy result artifacts, set `parser: "strat_pipeline"`
-and `usageMode: "off"` (or `"summary"` to collect both kinds). The first
+and `usageMode: "off"` (or `"summary"` to collect both kinds). When old timestamp
+folders share `RHAISTRAT` with new job folders, set `runStyle: "job"`. The first
 incremental sync selects the newest run under that parent; later syncs select
 the saved run and newer siblings.
 

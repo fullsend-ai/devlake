@@ -245,9 +245,10 @@ func (c *GitlabClient) ListBlobs(ctx context.Context, projectPath, ref, prefix, 
 
 // ListIncrementalBlobs discovers run directories without recursively listing
 // historical runs. It lists bodies only for the current watermark run and newer
-// runs (or the newest nonempty run when seeding).
+// runs (or the newest nonempty run when seeding). Explicit run styles are
+// filtered before ordering, so legacy folders of another style are not visited.
 func (c *GitlabClient) ListIncrementalBlobs(
-	ctx context.Context, projectPath, ref, prefix, parser string, usage bool, watermark string,
+	ctx context.Context, projectPath, ref, prefix, parser string, usage bool, watermark, selectedStyle string,
 ) ([]parse.TreeEntry, string, error) {
 	prefix = strings.Trim(prefix, "/")
 	pending := []string{prefix}
@@ -273,7 +274,9 @@ func (c *GitlabClient) ListIncrementalBlobs(
 			}
 			if entry.Type == "tree" {
 				if run := runID(entry.Path + "/artifact"); run != "" {
-					runs[entry.Path] = run
+					if selectedRunStyle(run, selectedStyle) {
+						runs[entry.Path] = run
+					}
 				} else {
 					pending = append(pending, entry.Path)
 				}

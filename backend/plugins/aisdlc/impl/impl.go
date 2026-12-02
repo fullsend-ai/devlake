@@ -146,6 +146,9 @@ func validateScopeConfig(cfg *models.AisdlcScopeConfig) errors.Error {
 		cfg.CollectionMode != models.CollectionModeIncremental {
 		return errors.BadInput.New("collectionMode must be full or incremental")
 	}
+	if cfg.RunStyle != "" && cfg.RunStyle != models.RunStyleJob && cfg.RunStyle != models.RunStyleTimestamp {
+		return errors.BadInput.New("runStyle must be job or timestamp")
+	}
 	if cfg.Parser != parse.ParserRFE && cfg.Parser != parse.ParserStrat && !(cfg.Parser == "" && cfg.UsageEnabled()) {
 		return errors.BadInput.New(fmt.Sprintf("parser must be %s or %s, or empty with usageMode=summary", parse.ParserRFE, parse.ParserStrat))
 	}

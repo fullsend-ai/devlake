@@ -34,6 +34,7 @@ type AisdlcScopeConfig struct {
 	Branch             string `json:"branch" mapstructure:"branch" gorm:"type:varchar(255)"`
 	PathPrefix         string `json:"pathPrefix" mapstructure:"pathPrefix" gorm:"type:varchar(1024)"`
 	CollectionMode     string `json:"collectionMode" mapstructure:"collectionMode" gorm:"type:varchar(32)"`
+	RunStyle           string `json:"runStyle" mapstructure:"runStyle" gorm:"type:varchar(32)"`
 }
 
 // UsageEnabled is opt-in so existing station-only scopes retain their selection.
@@ -43,6 +44,8 @@ func (s *AisdlcScopeConfig) UsageEnabled() bool { return s.UsageMode == "summary
 const (
 	CollectionModeFull        = "full"
 	CollectionModeIncremental = "incremental"
+	RunStyleJob               = "job"
+	RunStyleTimestamp         = "timestamp"
 )
 
 func (s *AisdlcScopeConfig) Incremental() bool { return s.CollectionMode == CollectionModeIncremental }

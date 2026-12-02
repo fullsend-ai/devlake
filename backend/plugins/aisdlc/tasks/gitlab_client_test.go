@@ -24,6 +24,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/apache/devlake/plugins/aisdlc/models"
 	"github.com/apache/devlake/plugins/aisdlc/tasks/parse"
 	"github.com/stretchr/testify/require"
 )
@@ -120,7 +121,7 @@ func TestListIncrementalGitLabJobRunsDoesNotEnterOlderFolders(t *testing.T) {
 	defer server.Close()
 	client := &GitlabClient{Base: server.URL, HTTP: server.Client(), Header: http.Header{}}
 
-	entries, latest, err := client.ListIncrementalBlobs(context.Background(), "group/results", "sha", "RHAISTRAT", parse.ParserStrat, false, "")
+	entries, latest, err := client.ListIncrementalBlobs(context.Background(), "group/results", "sha", "RHAISTRAT", parse.ParserStrat, false, "", "")
 	require.NoError(t, err)
 	require.Equal(t, "run-gitlab-job-18443744771", latest)
 	require.Len(t, entries, 1)
@@ -129,11 +130,70 @@ func TestListIncrementalGitLabJobRunsDoesNotEnterOlderFolders(t *testing.T) {
 	require.NotContains(t, traversed, "RHAISTRAT/run-gitlab-job-100")
 
 	traversed = nil
-	entries, latest, err = client.ListIncrementalBlobs(context.Background(), "group/results", "sha", "RHAISTRAT", parse.ParserStrat, false, "run-gitlab-job-100")
+	entries, latest, err = client.ListIncrementalBlobs(context.Background(), "group/results", "sha", "RHAISTRAT", parse.ParserStrat, false, "run-gitlab-job-100", "")
 	require.NoError(t, err)
 	require.Equal(t, "run-gitlab-job-18443744771", latest)
 	require.Len(t, entries, 2)
 	require.NotContains(t, traversed, "RHAISTRAT/run-gitlab-job-9")
+}
+
+func TestListIncrementalBlobsFiltersMixedRunStylesBeforeOrdering(t *testing.T) {
+	var traversed []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path := r.URL.Query().Get("path")
+		traversed = append(traversed, path)
+		switch path {
+		case "RHAISTRAT":
+			_, _ = w.Write([]byte(`[
+				{"path":"RHAISTRAT/20261029-163129","type":"tree"},
+				{"path":"RHAISTRAT/run-gitlab-job-9","type":"tree"},
+				{"path":"RHAISTRAT/run-gitlab-job-10","type":"tree"}
+			]`))
+		case "RHAISTRAT/20261029-163129":
+			_, _ = w.Write([]byte(`[{"id":"old","path":"RHAISTRAT/20261029-163129/pipeline-data.json","type":"blob"}]`))
+		case "RHAISTRAT/run-gitlab-job-9":
+			_, _ = w.Write([]byte(`[{"id":"job9","path":"RHAISTRAT/run-gitlab-job-9/pipeline-data.json","type":"blob"}]`))
+		case "RHAISTRAT/run-gitlab-job-10":
+			_, _ = w.Write([]byte(`[{"id":"job10","path":"RHAISTRAT/run-gitlab-job-10/pipeline-data.json","type":"blob"}]`))
+		default:
+			t.Errorf("unexpected tree traversal: %s", path)
+			_, _ = w.Write([]byte(`[]`))
+		}
+	}))
+	defer server.Close()
+	client := &GitlabClient{Base: server.URL, HTTP: server.Client(), Header: http.Header{}}
+	list := func(watermark, style string) ([]parse.TreeEntry, string, error) {
+		return client.ListIncrementalBlobs(context.Background(), "group/results", "sha", "RHAISTRAT", parse.ParserStrat, false, watermark, style)
+	}
+
+	_, _, err := list("", "")
+	require.ErrorContains(t, err, "mixed run folder styles")
+	require.Equal(t, []string{"RHAISTRAT"}, traversed, "auto must fail before descending into runs")
+
+	traversed = nil
+	entries, latest, err := list("", models.RunStyleJob)
+	require.NoError(t, err)
+	require.Equal(t, "run-gitlab-job-10", latest)
+	require.Equal(t, "job10", entries[0].ID)
+	require.Len(t, entries, 1)
+	require.NotContains(t, traversed, "RHAISTRAT/20261029-163129")
+	require.NotContains(t, traversed, "RHAISTRAT/run-gitlab-job-9")
+
+	traversed = nil
+	entries, latest, err = list("run-gitlab-job-9", models.RunStyleJob)
+	require.NoError(t, err)
+	require.Equal(t, "run-gitlab-job-10", latest)
+	require.Len(t, entries, 2, "replay watermark run and collect newer numeric job ID")
+	require.NotContains(t, traversed, "RHAISTRAT/20261029-163129")
+
+	traversed = nil
+	entries, latest, err = list("", models.RunStyleTimestamp)
+	require.NoError(t, err)
+	require.Equal(t, "20261029-163129", latest)
+	require.Len(t, entries, 1)
+	require.Equal(t, "old", entries[0].ID)
+	require.NotContains(t, traversed, "RHAISTRAT/run-gitlab-job-9")
+	require.NotContains(t, traversed, "RHAISTRAT/run-gitlab-job-10")
 }
 
 func TestListIncrementalBlobsWithoutRunDirectories(t *testing.T) {
@@ -152,7 +212,7 @@ func TestListIncrementalBlobsWithoutRunDirectories(t *testing.T) {
 	client := &GitlabClient{Base: server.URL, HTTP: server.Client(), Header: http.Header{}}
 
 	for _, watermark := range []string{"", "run-gitlab-job-100"} {
-		entries, latest, err := client.ListIncrementalBlobs(context.Background(), "group/results", "sha", "RHAISTRAT", parse.ParserStrat, false, watermark)
+		entries, latest, err := client.ListIncrementalBlobs(context.Background(), "group/results", "sha", "RHAISTRAT", parse.ParserStrat, false, watermark, "")
 		require.NoError(t, err)
 		require.Empty(t, entries)
 		require.Equal(t, watermark, latest)
@@ -180,14 +240,14 @@ func TestListIncrementalEpicUTCRuns(t *testing.T) {
 	defer server.Close()
 	client := &GitlabClient{Base: server.URL, HTTP: server.Client(), Header: http.Header{}}
 
-	entries, latest, err := client.ListIncrementalBlobs(context.Background(), "group/epic", "sha", "epic", "", true, "")
+	entries, latest, err := client.ListIncrementalBlobs(context.Background(), "group/epic", "sha", "epic", "", true, "", "")
 	require.NoError(t, err)
 	require.Equal(t, "2026-11-26T21-08-19Z", latest)
 	require.Len(t, entries, 1)
 	require.Equal(t, "new", entries[0].ID)
 	require.NotContains(t, traversed, "epic/2026-11-25T21-08-19Z")
 
-	entries, latest, err = client.ListIncrementalBlobs(context.Background(), "group/epic", "sha", "epic", "", true, latest)
+	entries, latest, err = client.ListIncrementalBlobs(context.Background(), "group/epic", "sha", "epic", "", true, latest, "")
 	require.NoError(t, err)
 	require.Equal(t, "2026-11-26T21-08-19Z", latest)
 	require.Len(t, entries, 1, "the watermark run is replayed on subsequent syncs")
@@ -230,7 +290,7 @@ func TestListIncrementalBlobsAcceptsDottedParentDirectory(t *testing.T) {
 	defer server.Close()
 	client := &GitlabClient{Base: server.URL, HTTP: server.Client(), Header: http.Header{}}
 
-	entries, latest, err := client.ListIncrementalBlobs(context.Background(), "group/results", "sha", "results.v2", parse.ParserStrat, false, "")
+	entries, latest, err := client.ListIncrementalBlobs(context.Background(), "group/results", "sha", "results.v2", parse.ParserStrat, false, "", "")
 	require.NoError(t, err)
 	require.Equal(t, "run-gitlab-job-100", latest)
 	require.Len(t, entries, 1)
@@ -247,7 +307,7 @@ func TestListIncrementalBlobsRejectsFilePrefix(t *testing.T) {
 	defer server.Close()
 	client := &GitlabClient{Base: server.URL, HTTP: server.Client(), Header: http.Header{}}
 
-	_, _, err := client.ListIncrementalBlobs(context.Background(), "group/results", "sha", "results/pipeline-data.json", parse.ParserStrat, false, "")
+	_, _, err := client.ListIncrementalBlobs(context.Background(), "group/results", "sha", "results/pipeline-data.json", parse.ParserStrat, false, "", "")
 	require.Error(t, err)
 	require.True(t, isRunLayoutError(err))
 }

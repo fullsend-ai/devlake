@@ -24,6 +24,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/apache/devlake/plugins/aisdlc/models"
 	"github.com/apache/devlake/plugins/aisdlc/tasks/parse"
 )
 
@@ -79,6 +80,19 @@ func runStyle(run string) string {
 		}
 	}
 	return ""
+}
+
+// selectedRunStyle filters run directories before they enter ordering. Empty
+// selection retains the existing strict mixed-style behavior.
+func selectedRunStyle(run, selection string) bool {
+	switch selection {
+	case models.RunStyleJob:
+		return runStyle(run) == jobRunPrefix
+	case models.RunStyleTimestamp:
+		return runStyle(run) == runTimestampLayout || runStyle(run) == runUTCTimestampLayout
+	default:
+		return true
+	}
 }
 
 func compareRuns(a, b string) (int, error) {

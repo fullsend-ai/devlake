@@ -326,3 +326,72 @@ func TestCollectIncrementalOnlyDownloadsSelectedRuns(t *testing.T) {
 		})
 	}
 }
+
+func TestCollectIncrementalChangingRunStyleReseedsAtNewestMatchingRun(t *testing.T) {
+	var downloads []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/user":
+			w.WriteHeader(http.StatusOK)
+		case strings.Contains(r.URL.Path, "/repository/commits/"):
+			_, _ = w.Write([]byte(`{"id":"commit"}`))
+		case strings.Contains(r.URL.Path, "/repository/tree"):
+			switch r.URL.Query().Get("path") {
+			case "RHAISTRAT":
+				_, _ = w.Write([]byte(`[
+					{"path":"RHAISTRAT/20261029-163129","type":"tree"},
+					{"path":"RHAISTRAT/run-gitlab-job-9","type":"tree"},
+					{"path":"RHAISTRAT/run-gitlab-job-10","type":"tree"}
+				]`))
+			case "RHAISTRAT/run-gitlab-job-10":
+				_, _ = w.Write([]byte(`[{"id":"new","path":"RHAISTRAT/run-gitlab-job-10/pipeline-data.json","type":"blob"}]`))
+			default:
+				t.Errorf("unexpected run traversal: %s", r.URL.RawQuery)
+				_, _ = w.Write([]byte(`[]`))
+			}
+		default:
+			downloads = append(downloads, r.URL.Path)
+			_, _ = w.Write([]byte(`{"strategies":[]}`))
+		}
+	}))
+	defer server.Close()
+
+	db, ctx := mockdal.NewDal(t), mockplugin.NewSubTaskContext(t)
+	data := &AisdlcTaskData{
+		Connection: &models.AisdlcConnection{GitlabConnectionId: 1},
+		Options: &AisdlcOptions{FullName: "group/results", ScopeConfig: &models.AisdlcScopeConfig{
+			Parser: "strat_pipeline", Branch: "main", PathPrefix: "RHAISTRAT",
+			CollectionMode: models.CollectionModeIncremental, RunStyle: models.RunStyleJob,
+		}},
+	}
+	data.Connection.ID = 7
+	ctx.On("GetContext").Return(context.Background())
+	ctx.On("GetDal").Return(db)
+	ctx.On("GetLogger").Return(mocklog.NewLogger(t))
+	ctx.On("GetData").Return(data)
+	db.On("First", mock.AnythingOfType("*tasks.GitlabConnLookup"), mock.Anything).Run(func(args mock.Arguments) {
+		*args[0].(*GitlabConnLookup) = GitlabConnLookup{Endpoint: server.URL, Token: "test"}
+	}).Return(nil)
+	db.On("First", mock.AnythingOfType("*models.AisdlcCheckpoint"), mock.Anything).Run(func(args mock.Arguments) {
+		*args[0].(*models.AisdlcCheckpoint) = models.AisdlcCheckpoint{
+			CollectionMode: models.CollectionModeIncremental, Branch: "main", PathPrefix: "RHAISTRAT",
+			RunStyle: models.RunStyleTimestamp, RunWatermark: "20261029-163129",
+		}
+	}).Return(nil)
+	notFound := errors.NotFound.New("not found")
+	db.On("First", mock.AnythingOfType("*models.AisdlcRawFile"), mock.Anything).Return(notFound)
+	db.On("IsErrorNotFound", notFound).Return(true)
+	db.On("CreateOrUpdate", mock.MatchedBy(func(row *models.AisdlcCheckpoint) bool {
+		return row.FileCount == 0 && row.PendingRun == "run-gitlab-job-10" &&
+			row.RunWatermark == "" && row.RunStyle == models.RunStyleJob
+	})).Return(nil).Once()
+	db.On("CreateOrUpdate", mock.AnythingOfType("*models.AisdlcRawFile")).Return(nil).Once()
+	db.On("CreateOrUpdate", mock.MatchedBy(func(row *models.AisdlcCheckpoint) bool {
+		return row.FileCount == 1 && row.PendingRun == "run-gitlab-job-10" &&
+			row.RunWatermark == "" && row.RunStyle == models.RunStyleJob
+	})).Return(nil).Once()
+
+	require.Nil(t, CollectFiles(ctx))
+	require.Len(t, downloads, 1)
+	require.Contains(t, downloads[0], "run-gitlab-job-10")
+}
