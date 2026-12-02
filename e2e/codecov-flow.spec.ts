@@ -19,10 +19,10 @@ import { test, expect, request } from '@playwright/test';
 
 const API = 'http://localhost:8080';
 const TOKEN = process.env.CODECOV_TOKEN;
-const ORG = process.env.CODECOV_ORG ?? 'konflux-ci';
+const ORG = process.env.CODECOV_ORG ?? 'fullsend-ai';
 const SERVICE = process.env.CODECOV_SERVICE ?? 'github';
 const ENDPOINT = process.env.CODECOV_ENDPOINT ?? 'https://api.codecov.io';
-const REPO = process.env.CODECOV_REPO ?? 'konflux-ci/coverport';
+const REPO = process.env.CODECOV_REPO ?? 'fullsend-ai/devlake';
 
 const EXPECTED_SUBTASKS = [
   'CollectFlags',

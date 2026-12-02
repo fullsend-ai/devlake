@@ -11,20 +11,25 @@ not modifications, and are not tracked here.
 `jira_snowflake/tasks/convert_*.go` are adapted copies of `jira/tasks/` convertors — see the
 [jira_snowflake AGENTS.md](../backend/plugins/jira_snowflake/AGENTS.md) for the diff details.
 
-## Codecov e2e connection diagnostics
+## Codecov e2e connection diagnostics and target
 
 **Files:**
 - `e2e/codecov-flow.spec.ts`
+- `.github/workflows/test-e2e-coverage.yml`
+- `env.example`
 
 **Reason:** Report the HTTP status and redacted DevLake error details when the
 Codecov connection check fails in CI, instead of only reporting a failed assertion.
+Use the `fullsend-ai/devlake` Codecov repository for this fork's e2e tests
+instead of the previous fork's `konflux-ci/coverport` target.
 
-**Upstream status:** N/A — fork-only Codecov e2e flow
+**Upstream status:** N/A — fork-only Codecov e2e flow and CI configuration
 **Upstream PR:** none
 **Owner:** @fmuntean
 
 **Rebase notes:** Keep token redaction if the Codecov connection test is moved
-or its failure diagnostics change.
+or its failure diagnostics change. Keep the workflow and test defaults aligned
+with the configured Codecov organization and repository.
 
 ## gitextractor: ForceFullClone / FORCE_FULL_GIT_HISTORY
 
