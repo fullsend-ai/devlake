@@ -63,5 +63,21 @@ func CheckDownloads(taskCtx plugin.SubTaskContext) errors.Error {
 		return errors.Default.New(fmt.Sprintf("all %d AISDLC usage summary downloads failed for %s; see checkpoint and logs",
 			checkpoint.SummaryFiles, data.Options.FullName))
 	}
+	// Only advance after extraction/linking and the download check succeed.
+	// A partial download failure must be retried, even when other files succeeded.
+	if data.Options.ScopeConfig.Incremental() && checkpoint.CollectionMode == models.CollectionModeIncremental &&
+		checkpoint.DownloadFailures == 0 {
+		// Compare numerically, like run selection does: run-gitlab-job-10 is newer than run-gitlab-job-9.
+		cmp, cmpErr := compareRuns(checkpoint.PendingRun, checkpoint.RunWatermark)
+		if cmpErr != nil {
+			return errors.BadInput.Wrap(cmpErr, "compare AISDLC runs")
+		}
+		if cmp > 0 {
+			checkpoint.RunWatermark = checkpoint.PendingRun
+			if err := taskCtx.GetDal().Update(checkpoint); err != nil {
+				return err
+			}
+		}
+	}
 	return nil
 }

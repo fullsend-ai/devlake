@@ -19,6 +19,7 @@ package tasks
 
 import (
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -143,6 +144,62 @@ func TestUsageDatabaseLifecycle(t *testing.T) {
 			require.Nil(t, d.All(&pointers, dal.Where("connection_id = ?", connectionID)))
 			require.Len(t, pointers, 1)
 			require.Equal(t, otherReport.ID, pointers[0].ReportId)
+
+			// Simulate three incremental syncs: collection adds only the new
+			// raw file, while extraction rebuilds pointers from all retained
+			// raw files under the stable parent prefix.
+			epicProject := "group/epic"
+			epicCfg := &models.AisdlcScopeConfig{
+				TenantId: "tenant", SourceId: "source", StationId: "epic",
+				UsageMode: "summary", CollectionMode: models.CollectionModeIncremental, PathPrefix: "epic",
+			}
+			epicConfig := parse.Config{
+				TenantID: epicCfg.TenantId, SourceID: epicCfg.SourceId,
+				StationID: epicCfg.StationId, ProjectPath: epicProject,
+			}
+			var epicRaws []models.AisdlcRawFile
+			var firstRunID string
+			for i, name := range []string{
+				"2026-11-25T21-08-19Z", "2026-11-26T21-08-19Z", "2026-11-27T21-08-19Z",
+			} {
+				epicRaws = append(epicRaws, models.AisdlcRawFile{
+					FilePath: "epic/" + name + "/telemetry/usage.json", BlobId: "blob-" + name,
+					Body:        strings.ReplaceAll(file.Body, "18147874639", "1814787464"+strconv.Itoa(i)),
+					CollectedAt: file.CollectedAt.Add(time.Duration(i) * time.Hour),
+				})
+				var epicReports []parse.UsageReport
+				for _, raw := range filesFromRaw(epicRaws, epicCfg.PathPrefix) {
+					epicReports = append(epicReports, parse.ParseUsage(epicConfig, raw))
+				}
+				epicRuns, _ := currentUsageRuns(epicReports)
+				require.Nil(t, saveUsage(d, connectionID, epicProject, epicCfg, epicReports, epicRuns))
+				var current []models.AisdlcUsageRun
+				require.Nil(t, d.All(&current, dal.Where("connection_id = ? AND project_path = ?", connectionID, epicProject)))
+				require.Len(t, current, i+1)
+				if i == 0 {
+					firstRunID = current[0].Id
+				}
+				var runIDs []string
+				for _, row := range current {
+					runIDs = append(runIDs, row.Id)
+				}
+				require.Contains(t, runIDs, firstRunID)
+			}
+			// Narrowing the prefix excludes earlier raw files from extraction,
+			// so the old pointer disappears even though its report remains.
+			epicCfg.PathPrefix = "epic/2026-11-27T21-08-19Z"
+			var newestReports []parse.UsageReport
+			for _, raw := range filesFromRaw(epicRaws, epicCfg.PathPrefix) {
+				newestReports = append(newestReports, parse.ParseUsage(epicConfig, raw))
+			}
+			newestRuns, _ := currentUsageRuns(newestReports)
+			require.Nil(t, saveUsage(d, connectionID, epicProject, epicCfg, newestReports, newestRuns))
+			require.Nil(t, d.All(&pointers, dal.Where("connection_id = ? AND project_path = ?", connectionID, epicProject)))
+			require.Len(t, pointers, 1)
+			require.NotEqual(t, firstRunID, pointers[0].Id)
+			require.Nil(t, d.All(&history, dal.Where("connection_id = ? AND project_path = ?", connectionID, epicProject)))
+			require.Len(t, history, 3)
+
 			for _, table := range tables {
 				require.Nil(t, d.Delete(table, dal.Where("connection_id = ?", connectionID)))
 			}

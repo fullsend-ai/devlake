@@ -70,11 +70,79 @@ func CollectFiles(taskCtx plugin.SubTaskContext) errors.Error {
 	if commitErr != nil {
 		return errors.Default.Wrap(commitErr, "gitlab branch commit")
 	}
+	var previous *models.AisdlcCheckpoint
+	if cfg.Incremental() {
+		if cfg.PathPrefix != "" && runID(strings.Trim(cfg.PathPrefix, "/")+"/artifact") != "" {
+			return errors.BadInput.New("incremental AISDLC collection requires a stable parent directory pathPrefix, not a run path")
+		}
+		previous = &models.AisdlcCheckpoint{}
+		loadErr := db.First(previous, dal.Where(
+			"id = ? AND connection_id = ?", checkpointID(data.Connection.ID, projectPath), data.Connection.ID,
+		))
+		if loadErr != nil {
+			if !db.IsErrorNotFound(loadErr) {
+				return loadErr
+			}
+			previous = nil
+		}
+	}
+	var state *incrementalState
+	if cfg.Incremental() {
+		state = &incrementalState{pathPrefix: cfg.PathPrefix, runStyle: cfg.RunStyle}
+		if previous != nil && previous.CollectionMode == models.CollectionModeIncremental &&
+			previous.Branch == branch && previous.PathPrefix == cfg.PathPrefix &&
+			previous.RunStyle == cfg.RunStyle {
+			state.watermark = previous.RunWatermark
+			// A first sync with partial failures has no successful watermark yet.
+			// Keep its original starting run so a newer publication cannot
+			// cause the failed first run to be skipped.
+			if state.watermark == "" {
+				state.selectionFloor = previous.PendingRun
+			}
+		}
+	}
 	// List and download the same commit. A branch name can move between the two calls.
-	entries, listErr := client.ListBlobs(ctx, projectPath, commit, cfg.PathPrefix, cfg.Parser, cfg.UsageEnabled())
+	var entries []parse.TreeEntry
+	var listErr error
+	if state == nil {
+		entries, listErr = client.ListBlobs(ctx, projectPath, commit, cfg.PathPrefix, cfg.Parser, cfg.UsageEnabled())
+	} else {
+		entries, state.pending, listErr = client.ListIncrementalBlobs(
+			ctx, projectPath, commit, cfg.PathPrefix, cfg.Parser, cfg.UsageEnabled(), state.floor(), cfg.RunStyle,
+		)
+	}
 	if listErr != nil {
-		_ = saveCheckpoint(db, data.Connection.ID, projectPath, commit, branch, downloadCounts{}, []string{listErr.Error()})
+		if !cfg.Incremental() {
+			_ = saveCheckpoint(db, data.Connection.ID, projectPath, commit, branch, downloadCounts{}, []string{listErr.Error()}, nil)
+		}
+		if isRunLayoutError(listErr) {
+			return errors.BadInput.Wrap(listErr, "gitlab tree")
+		}
 		return errors.Default.Wrap(listErr, "gitlab tree")
+	}
+	if state != nil {
+		// ListIncrementalBlobs already discovered and filtered the runs. This
+		// pass is a defensive check that every selected entry sits in a supported
+		// run folder at or after the floor; it must agree with the listing above.
+		var selectErr error
+		entries, state.pending, selectErr = selectIncrementalRuns(entries, state.floor())
+		if selectErr != nil {
+			return errors.BadInput.Wrap(selectErr, "select AISDLC runs")
+		}
+		// Until a clean sync advances the watermark, keep the original retry
+		// floor as the pending run. Otherwise a newer run would replace it and a
+		// run that keeps failing could fall below the next selection floor.
+		if state.watermark == "" && state.selectionFloor != "" {
+			state.pending = state.selectionFloor
+		}
+		// Persist the retry floor of a first selection before downloading, so an
+		// interrupted first sync cannot lose its starting run to a newer one.
+		// RunWatermark stays empty until CheckDownloads succeeds.
+		if state.watermark == "" && state.selectionFloor == "" && state.pending != "" {
+			if saveErr := saveCheckpoint(db, data.Connection.ID, projectPath, commit, branch, downloadCounts{}, nil, state); saveErr != nil {
+				return saveErr
+			}
+		}
 	}
 
 	collectedAt := time.Now().UTC()
@@ -131,10 +199,25 @@ func CollectFiles(taskCtx plugin.SubTaskContext) errors.Error {
 			return saveErr
 		}
 	}
-	if saveErr := saveCheckpoint(db, data.Connection.ID, projectPath, commit, branch, counts, failures); saveErr != nil {
+	if saveErr := saveCheckpoint(db, data.Connection.ID, projectPath, commit, branch, counts, failures, state); saveErr != nil {
 		return saveErr
 	}
 	return nil
+}
+
+type incrementalState struct {
+	pathPrefix     string
+	runStyle       string
+	watermark      string
+	selectionFloor string
+	pending        string
+}
+
+func (s *incrementalState) floor() string {
+	if s.watermark != "" {
+		return s.watermark
+	}
+	return s.selectionFloor
 }
 
 type downloadCounts struct {
@@ -159,7 +242,7 @@ func LoadGitlabConnection(db dal.Dal, id uint64) (*GitlabConnLookup, errors.Erro
 	return &glConn, nil
 }
 
-func saveCheckpoint(db dal.Dal, connectionID uint64, projectPath, commit, branch string, counts downloadCounts, failures []string) errors.Error {
+func saveCheckpoint(db dal.Dal, connectionID uint64, projectPath, commit, branch string, counts downloadCounts, failures []string, state *incrementalState) errors.Error {
 	row := &models.AisdlcCheckpoint{
 		NoPKModel:        scopeStamp(connectionID, projectPath),
 		Id:               checkpointID(connectionID, projectPath),
@@ -173,6 +256,13 @@ func saveCheckpoint(db dal.Dal, connectionID uint64, projectPath, commit, branch
 		SummaryFailures:  counts.failedSummaries,
 		ErrorMessage:     checkpointDiagnostics(failures),
 		CollectedAt:      time.Now().UTC(),
+	}
+	if state != nil {
+		row.CollectionMode = models.CollectionModeIncremental
+		row.PathPrefix = state.pathPrefix
+		row.RunStyle = state.runStyle
+		row.RunWatermark = state.watermark
+		row.PendingRun = state.pending
 	}
 	return db.CreateOrUpdate(row)
 }
