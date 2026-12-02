@@ -16,7 +16,7 @@ Playwright e2e (requires `CODECOV_TOKEN`):
 
 ```bash
 cd e2e
-export CODECOV_TOKEN=...   # Codecov API token for konflux-ci org
+export CODECOV_TOKEN=...   # Codecov API token for fullsend-ai org
 npm run test:codecov
 ```
 

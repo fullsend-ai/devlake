@@ -39,8 +39,9 @@ The plugin does not receive live OTLP or download GitHub Actions artifacts.
 This is **branch-tip collection, not Git history traversal**. Historical run
 folders still present in the tree are collected. Files already collected remain
 available if subsequently removed from Git, with their previous last-seen time.
-The collector does not apply a blueprint date window to the repository tree;
-use `pathPrefix` to restrict a pilot or backfill.
+The collector does not apply a blueprint date window to the repository tree.
+By default it collects the full tree; set `collectionMode: "incremental"` to
+start at the newest run folder instead (see below).
 
 ## Configuration
 
@@ -69,6 +70,8 @@ use `pathPrefix` to restrict a pilot or backfill.
    - **Usage telemetry**: **Usage summaries** to enable collection.
    - **Branch**: empty uses the repository's default branch.
    - **Path prefix**: optional directory or exact artifact path.
+    - **Collection mode**: Full tree (default), or Incremental runs.
+    - **Run style** (incremental only): Auto (default), GitLab job IDs, or Timestamp folders.
 5. Save the scope configuration and run/schedule the project's blueprint.
 
 An empty result parser requires `usageMode: "summary"`. Existing configurations
@@ -78,6 +81,49 @@ result and usage collection on that scope rather than adding duplicate scopes.
 Repository discovery lists projects visible through the GitLab membership API.
 The API can register a known repository path directly if discovery omits it.
 
+### Incremental runs
+
+Set `collectionMode: "incremental"` on the scope config (or choose
+**Incremental runs** in Config UI). The first sync downloads the newest selected
+run folder only. After a successful sync, the plugin remembers that run's
+directory name and selects it plus all newer run folders on
+subsequent syncs. Rechecking the last run allows corrected files and failed
+downloads to be retried; unchanged blobs are reused. Mixed download failures
+do not advance the watermark, so later syncs retry all pending runs.
+
+Run folders must use a valid timestamp, as in `RHAIRFE/20261130-041109`
+or `epic/2026-11-26T21-08-19Z` (Epic Decomposer), or a numeric GitLab job ID,
+as in `RHAISTRAT/run-gitlab-job-18443744771`. Each timestamp
+style is ordered by its names; GitLab job folders by numeric job ID.
+By default, mixed naming styles in one scope fail with a configuration error
+rather than silently skipping runs. Set `runStyle: "job"` to collect only
+`run-gitlab-job-<number>` folders under a stable parent such as `RHAISTRAT`,
+even when older timestamp folders remain alongside them. Set
+`runStyle: "timestamp"` to ignore job folders instead. The two timestamp
+formats still cannot be ordered against each other; select a parent containing
+only one timestamp format. Run-style selection has no effect in Full tree mode.
+All selected artifacts
+must live under supported run folders. Configure `pathPrefix` as the stable
+parent of the runs for this station (e.g. `initiative-rhaistrat`, `epic`, or
+`RHAISTRAT`); the plugin finds the newest folder and remembers its own
+watermark. Do **not** configure a specific run or file: a fixed run prefix
+cannot discover future siblings. If you change the branch, prefix, run style,
+or switch from full-tree mode, the next incremental sync seeds
+from the newest run in the new selection. Older runs can still be collected by
+switching back to Full tree.
+
+Keep the parent prefix stable across syncs to preserve earlier runs in usage
+dashboards. Usage reports remain stored, but changing the prefix to a newer
+run excludes older raw files when current `usage_runs` pointers are rebuilt;
+those older runs then disappear from dashboard queries until the parent scope
+is restored and re-extracted.
+
+The plugin lists parent directories at the current GitLab commit, but does
+not recursively list historical run directories or scan commit history in
+incremental mode. Runs published later with a timestamp **older** than the saved run
+watermark (or a GitLab job with an older job ID) are not automatically discovered;
+use Full tree to backfill them.
+
 ### Suggested producer configurations
 
 Repository paths below share `redhat/rhel-ai/agentic-ci/`.
@@ -85,9 +131,9 @@ Repository paths below share `redhat/rhel-ai/agentic-ci/`.
 | Results repository | Result parser | Usage mode | Example path prefix |
 | --- | --- | --- | --- |
 | `rfe-assess-data` | `rfe_assess` | `off` | `RHAIRFE` |
-| `rfe-autofixer-results` | empty | `summary` | `initiative-rhaistrat/20261118-143311` for a pilot; empty for all subtrees |
-| `epic-decomposer-results` | empty | `summary` | empty |
-| `strat-pipeline-data` | `strat_pipeline` | `summary` | `RHAISTRAT` |
+| `rfe-autofixer-results` | empty | `summary` | `initiative-rhaistrat` |
+| `epic-decomposer-results` | empty | `summary` | `epic` (if runs are under `epic/`) |
+| `strat-pipeline-data` | `strat_pipeline` | `summary` | `RHAISTRAT` (set `runStyle: "job"` if timestamp folders remain) |
 
 Use the directories actually published by each producer; prefixes are not
 hardcoded. RFE and Initiative runs can share a repository. A scope has one
@@ -113,7 +159,7 @@ Create a scope configuration with
 
 ```json
 {
-  "name": "RFE initiative usage pilot",
+  "name": "RFE initiative usage",
   "entities": ["CODE"],
   "tenantId": "rhai",
   "sourceId": "rfe-autofixer-results",
@@ -122,9 +168,17 @@ Create a scope configuration with
   "parser": "",
   "usageMode": "summary",
   "branch": "main",
-  "pathPrefix": "initiative-rhaistrat/20261118-143311"
+  "pathPrefix": "initiative-rhaistrat",
+  "collectionMode": "incremental"
 }
 ```
+
+For Epic usage only, set `parser: ""`, `usageMode: "summary"`, and the stable
+Epic parent prefix. For Strategy result artifacts, set `parser: "strat_pipeline"`
+and `usageMode: "off"` (or `"summary"` to collect both kinds). When old timestamp
+folders share `RHAISTRAT` with new job folders, set `runStyle: "job"`. The first
+incremental sync selects the newest run under that parent; later syncs select
+the saved run and newer siblings.
 
 Register/associate the scope with
 `PUT /plugins/aisdlc/connections/<aisdlc-connection-id>/scopes`.

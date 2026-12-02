@@ -132,13 +132,46 @@ export const AisdlcTransformation = ({ entities, transformation, setTransformati
               </Block>
               <Block
                 title="Path prefix"
-                description="Optional directory or file prefix. Use it to collect one batch instead of the whole tree."
+                description="Optional directory or file prefix. With incremental collection, use only a stable parent directory (not a run folder)."
               >
                 <Input
                   value={transformation.pathPrefix ?? ''}
                   onChange={(e) => setField('pathPrefix', e.target.value)}
                 />
               </Block>
+              <Block
+                title="Collection mode"
+                description="Incremental: start at the newest run, then collect new runs. Full tree: collect every run folder. If run folder names differ, choose a run style below. Changing the mode, branch, path prefix, or run style restarts from the newest matching run."
+              >
+                <Select
+                  aria-label="Collection mode"
+                  style={{ width: '100%' }}
+                  value={transformation.collectionMode || 'full'}
+                  options={[
+                    { label: 'Full tree', value: 'full' },
+                    { label: 'Incremental runs', value: 'incremental' },
+                  ]}
+                  onChange={(value) => setField('collectionMode', value)}
+                />
+              </Block>
+              {(transformation.collectionMode || 'full') === 'incremental' && (
+                <Block
+                  title="Run style"
+                  description="Auto rejects mixed folder styles. GitLab job IDs ignores timestamp folders under the same prefix. Timestamp ignores job folders; different timestamp formats still cannot be ordered together."
+                >
+                  <Select
+                    aria-label="Run style"
+                    style={{ width: '100%' }}
+                    value={transformation.runStyle || ''}
+                    options={[
+                      { label: 'Auto (reject mixed styles)', value: '' },
+                      { label: 'GitLab job IDs', value: 'job' },
+                      { label: 'Timestamp folders', value: 'timestamp' },
+                    ]}
+                    onChange={(value) => setField('runStyle', value)}
+                  />
+                </Block>
+              )}
             </>
           ),
         },

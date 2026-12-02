@@ -56,6 +56,7 @@ export const AisdlcConfig: IPluginConfig = {
       usageMode: 'off',
       branch: '',
       pathPrefix: '',
+      collectionMode: 'full',
     },
   },
 };

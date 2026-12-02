@@ -116,10 +116,10 @@ jobs:
       if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
       env:
         CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
-        CODECOV_ORG: konflux-ci
+        CODECOV_ORG: fullsend-ai
         CODECOV_SERVICE: github
         CODECOV_ENDPOINT: https://api.codecov.io
-        CODECOV_REPO: konflux-ci/coverport
+        CODECOV_REPO: fullsend-ai/devlake
       run: |
         cd e2e
         npx playwright test codecov-flow.spec.ts
