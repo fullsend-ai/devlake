@@ -17,15 +17,27 @@
 
 name: config-ui
 on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'config-ui/**'
+      - '.github/workflows/config-ui.yml'
   pull_request:
     branches: [ main ]
     paths:
       - 'config-ui/**'
+      - '.github/workflows/config-ui.yml'
+
+permissions:
+  contents: read
+
 jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v7
+      with:
+        persist-credentials: false
     - name: Set up Node.js
       uses: actions/setup-node@v6
       with:
@@ -36,3 +48,5 @@ jobs:
       run: cd config-ui; yarn
     - name: Run Lint
       run: cd config-ui; yarn tsc && yarn lint
+    - name: Unit tests
+      run: cd config-ui; yarn test
