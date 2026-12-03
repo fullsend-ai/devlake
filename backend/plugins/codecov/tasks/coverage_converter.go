@@ -67,6 +67,10 @@ func ConvertCoverage(taskCtx plugin.SubTaskContext) errors.Error {
 	}
 	taskCtx.GetLogger().Info("[ConvertCoverage] pre-loaded %d comparisons into memory", len(comparisonMap))
 
+	// Raw rows consumed by this run. Rows whose commit or comparison is not
+	// available are kept so a later run can convert or re-enrich them.
+	var rawIDsToDelete []uint64
+
 	extractor, err := helper.NewApiExtractor(helper.ApiExtractorArgs{
 		Incremental: true,
 		RawDataSubTaskArgs: helper.RawDataSubTaskArgs{
@@ -125,11 +129,14 @@ func ConvertCoverage(taskCtx plugin.SubTaskContext) errors.Error {
 
 			commit, ok := commitMap[commitSha]
 			if !ok {
+				// Outside the current sync window; this row cannot be enriched later.
+				rawIDsToDelete = append(rawIDsToDelete, resData.ID)
 				return nil, nil
 			}
 
 			flagName := input.FlagName
 			if flagName == "" {
+				rawIDsToDelete = append(rawIDsToDelete, resData.ID)
 				return nil, nil
 			}
 
@@ -175,7 +182,11 @@ func ConvertCoverage(taskCtx plugin.SubTaskContext) errors.Error {
 			var modifiedCoverage float64
 			if comp, ok := comparisonMap[commitSha+"|"+flagName]; ok {
 				modifiedCoverage = comp.ModifiedCoverage
+				rawIDsToDelete = append(rawIDsToDelete, resData.ID)
 			}
+			// No comparison yet: keep the raw payload so a later run can apply
+			// it once the comparison is collected. Coverage collectors skip this
+			// commit because its tool row already exists.
 
 			return []interface{}{&models.CodecovCoverage{
 				NoPKModel:          common.NoPKModel{},
@@ -206,8 +217,5 @@ func ConvertCoverage(taskCtx plugin.SubTaskContext) errors.Error {
 	if err := extractor.Execute(); err != nil {
 		return err
 	}
-	return deleteConvertedRaw(taskCtx, RAW_COMMIT_COVERAGES_TABLE, CodecovApiParams{
-		ConnectionId: data.Options.ConnectionId,
-		Name:         data.Options.FullName,
-	})
+	return deleteConvertedRaw(taskCtx, RAW_COMMIT_COVERAGES_TABLE, rawIDsToDelete)
 }

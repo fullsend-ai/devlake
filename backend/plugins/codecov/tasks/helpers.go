@@ -43,19 +43,34 @@ func RepoAPIPrefix(service, owner, repo string) string {
 	return fmt.Sprintf("api/v2/%s/%s/repos/%s", service, owner, repo)
 }
 
-// deleteConvertedRaw removes raw rows for this connection/repo after a successful
-// convert. Collectors skip from _tool_* so these rows are not needed as a skip-list.
-func deleteConvertedRaw(taskCtx plugin.SubTaskContext, rawTable string, params CodecovApiParams) errors.Error {
-	db := taskCtx.GetDal()
+// rawCleanupBatchSize bounds how many row IDs go into a single DELETE so the
+// query stays within MySQL and Postgres parameter limits.
+const rawCleanupBatchSize = 500
+
+// deleteConvertedRaw removes the raw rows consumed by a completed conversion.
+// Only IDs that the extractor actually scanned are deleted, so rows inserted by
+// a concurrent sync for the same repository are left for that sync to convert.
+// Callers leave out rows that still need a later pass, such as coverage rows
+// whose comparison has not been collected yet.
+func deleteConvertedRaw(taskCtx plugin.SubTaskContext, rawTable string, ids []uint64) errors.Error {
+	if len(ids) == 0 {
+		return nil
+	}
 	table := "_raw_" + rawTable
+	db := taskCtx.GetDal()
 	if !db.HasTable(table) {
 		return nil
 	}
-	paramsJSON := plugin.MarshalScopeParams(params)
-	err := db.Delete(&helper.RawData{}, dal.From(table), dal.Where("params = ?", paramsJSON))
-	if err != nil {
-		return errors.Default.Wrap(err, "failed to delete converted raw rows from "+table)
+	for start := 0; start < len(ids); start += rawCleanupBatchSize {
+		end := start + rawCleanupBatchSize
+		if end > len(ids) {
+			end = len(ids)
+		}
+		err := db.Delete(&helper.RawData{}, dal.From(table), dal.Where("id IN (?)", ids[start:end]))
+		if err != nil {
+			return errors.Default.Wrap(err, "failed to delete converted raw rows from "+table)
+		}
 	}
-	taskCtx.GetLogger().Info("deleted converted raw rows from %s", table)
+	taskCtx.GetLogger().Info("deleted %d converted raw rows from %s", len(ids), table)
 	return nil
 }

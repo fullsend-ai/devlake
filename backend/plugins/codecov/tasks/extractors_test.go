@@ -136,7 +136,7 @@ func setupConverterPreloadMocks(mockDal *mockdal.Dal, commits []models.CodecovCo
 		dst := args.Get(0).(*[]ComparisonData)
 		*dst = comparisons
 	}).Return(nil)
-	mockDal.On("Delete", mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
+	mockDal.On("Delete", mock.Anything, mock.Anything).Return(nil).Maybe()
 }
 
 func setupEmptyTableMocks(mockDal *mockdal.Dal, tableName string) {
@@ -1758,5 +1758,152 @@ func TestConvertCoverage_CursorErrSkipsRawCleanup(t *testing.T) {
 
 	err := ConvertCoverage(mockCtx)
 	assert.Error(t, err)
-	mockDal.AssertNotCalled(t, "Delete")
+	mockDal.AssertNotCalled(t, "Delete", mock.Anything, mock.Anything)
+}
+
+func TestConvertCoverage_DeletesOnlyScannedRawID(t *testing.T) {
+	mockCtx, mockDal, _ := setupCodecovMocks(t)
+	ts := time.Date(2024, 6, 15, 10, 0, 0, 0, time.UTC)
+	setupConverterPreloadMocks(mockDal, []models.CodecovCommit{
+		{ConnectionId: 1, RepoId: "owner/repo", CommitSha: "abc123", Branch: "main", CommitTimestamp: &ts},
+	}, []ComparisonData{
+		{CommitSha: "abc123", FlagName: "unit-tests", ModifiedCoverage: 42.5},
+	})
+	mockRows := new(mockdal.Rows)
+
+	mockDal.On("HasTable", "_raw_"+RAW_COMMIT_COVERAGES_TABLE).Return(true)
+	mockDal.On("Count", mock.Anything).Return(int64(1), nil)
+	mockDal.On("Cursor", mock.Anything).Return(mockRows, nil)
+	mockRows.On("Next").Return(true).Once()
+	mockRows.On("Next").Return(false)
+	mockRows.On("Close").Return(nil)
+	mockRows.On("Err").Return(nil)
+
+	inputJSON, _ := json.Marshal(CommitFlagInput{CommitSha: "abc123", FlagName: "unit-tests"})
+	dataJSON, _ := json.Marshal(map[string]any{
+		"commitid": "abc123",
+		"totals": map[string]any{
+			"files": 10, "lines": 500, "hits": 400,
+			"misses": 80, "partials": 20, "coverage": 80.0, "methods": 50,
+		},
+	})
+	mockDal.On("Fetch", mockRows, mock.Anything).Run(func(args mock.Arguments) {
+		dst := args.Get(1).(*helper.RawData)
+		*dst = helper.RawData{
+			ID:     42,
+			Params: `{"ConnectionId":1,"Name":"owner/repo"}`,
+			Data:   dataJSON,
+			Input:  inputJSON,
+		}
+	}).Return(nil)
+	mockDal.On("GetPrimaryKeyFields", mock.Anything).Return([]reflect.StructField{
+		{Name: "ConnectionId", Type: reflect.TypeOf(uint64(0))},
+		{Name: "RepoId", Type: reflect.TypeOf("")},
+		{Name: "FlagName", Type: reflect.TypeOf("")},
+		{Name: "Branch", Type: reflect.TypeOf("")},
+		{Name: "CommitSha", Type: reflect.TypeOf("")},
+	})
+	mockDal.On("CreateOrUpdate", mock.Anything, mock.Anything).Return(nil)
+
+	err := ConvertCoverage(mockCtx)
+	assert.Nil(t, err)
+	// Only the row this conversion scanned may be deleted. Rows a concurrent
+	// sync inserted after the cursor snapshot are not in this list.
+	batches := deletedIDBatches(t, mockDal)
+	if !reflect.DeepEqual(batches, [][]uint64{{42}}) {
+		t.Fatalf("deleted raw id batches = %v, want [[42]]", batches)
+	}
+}
+
+func TestConvertCoverage_KeepsRawWhenComparisonMissing(t *testing.T) {
+	mockCtx, mockDal, _ := setupCodecovMocks(t)
+	ts := time.Date(2024, 6, 15, 10, 0, 0, 0, time.UTC)
+	setupConverterPreloadMocks(mockDal, []models.CodecovCommit{
+		{ConnectionId: 1, RepoId: "owner/repo", CommitSha: "abc123", Branch: "main", CommitTimestamp: &ts},
+	}, nil)
+	mockRows := new(mockdal.Rows)
+
+	mockDal.On("HasTable", "_raw_"+RAW_COMMIT_COVERAGES_TABLE).Return(true)
+	mockDal.On("Count", mock.Anything).Return(int64(1), nil)
+	mockDal.On("Cursor", mock.Anything).Return(mockRows, nil)
+	mockRows.On("Next").Return(true).Once()
+	mockRows.On("Next").Return(false)
+	mockRows.On("Close").Return(nil)
+	mockRows.On("Err").Return(nil)
+
+	inputJSON, _ := json.Marshal(CommitFlagInput{CommitSha: "abc123", FlagName: "unit-tests"})
+	dataJSON, _ := json.Marshal(map[string]any{"commitid": "abc123"})
+	mockDal.On("Fetch", mockRows, mock.Anything).Run(func(args mock.Arguments) {
+		dst := args.Get(1).(*helper.RawData)
+		*dst = helper.RawData{
+			ID:     43,
+			Params: `{"ConnectionId":1,"Name":"owner/repo"}`,
+			Data:   dataJSON,
+			Input:  inputJSON,
+		}
+	}).Return(nil)
+	mockDal.On("GetPrimaryKeyFields", mock.Anything).Return([]reflect.StructField{
+		{Name: "ConnectionId", Type: reflect.TypeOf(uint64(0))},
+		{Name: "RepoId", Type: reflect.TypeOf("")},
+		{Name: "FlagName", Type: reflect.TypeOf("")},
+		{Name: "Branch", Type: reflect.TypeOf("")},
+		{Name: "CommitSha", Type: reflect.TypeOf("")},
+	})
+	mockDal.On("CreateOrUpdate", mock.Anything, mock.Anything).Return(nil)
+
+	err := ConvertCoverage(mockCtx)
+	assert.Nil(t, err)
+	// The comparison may still arrive on a later sync; keep the payload so the
+	// existing tool row can be re-enriched.
+	mockDal.AssertNotCalled(t, "Delete", mock.Anything, mock.Anything)
+}
+
+func TestConvertCommitCoverage_DeletesScannedRawID(t *testing.T) {
+	mockCtx, mockDal, _ := setupCodecovMocks(t)
+	ts := time.Date(2024, 6, 15, 10, 0, 0, 0, time.UTC)
+	setupConverterPreloadMocks(mockDal, []models.CodecovCommit{
+		{ConnectionId: 1, RepoId: "owner/repo", CommitSha: "abc123", Branch: "main", CommitTimestamp: &ts},
+	}, nil)
+	mockRows := new(mockdal.Rows)
+
+	mockDal.On("HasTable", "_raw_"+RAW_COMMIT_TOTALS_TABLE).Return(true)
+	mockDal.On("Count", mock.Anything).Return(int64(1), nil)
+	mockDal.On("Cursor", mock.Anything).Return(mockRows, nil)
+	mockRows.On("Next").Return(true).Once()
+	mockRows.On("Next").Return(false)
+	mockRows.On("Close").Return(nil)
+	mockRows.On("Err").Return(nil)
+
+	inputJSON, _ := json.Marshal(CommitInput{CommitSha: "abc123"})
+	dataJSON, _ := json.Marshal(map[string]any{
+		"commitid": "abc123",
+		"totals": map[string]any{
+			"files": 10, "lines": 500, "hits": 400,
+			"misses": 80, "partials": 20, "coverage": 80.0, "methods": 50,
+		},
+	})
+	mockDal.On("Fetch", mockRows, mock.Anything).Run(func(args mock.Arguments) {
+		dst := args.Get(1).(*helper.RawData)
+		*dst = helper.RawData{
+			ID:     44,
+			Params: `{"ConnectionId":1,"Name":"owner/repo"}`,
+			Data:   dataJSON,
+			Input:  inputJSON,
+		}
+	}).Return(nil)
+	mockDal.On("GetPrimaryKeyFields", mock.Anything).Return([]reflect.StructField{
+		{Name: "ConnectionId", Type: reflect.TypeOf(uint64(0))},
+		{Name: "RepoId", Type: reflect.TypeOf("")},
+		{Name: "CommitSha", Type: reflect.TypeOf("")},
+	})
+	mockDal.On("CreateOrUpdate", mock.Anything, mock.Anything).Return(nil)
+
+	err := ConvertCommitCoverage(mockCtx)
+	assert.Nil(t, err)
+	// Commit totals have no later input (overall comparisons are not collected),
+	// so the row this conversion scanned is dropped.
+	batches := deletedIDBatches(t, mockDal)
+	if !reflect.DeepEqual(batches, [][]uint64{{44}}) {
+		t.Fatalf("deleted raw id batches = %v, want [[44]]", batches)
+	}
 }
