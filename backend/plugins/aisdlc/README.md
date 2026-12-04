@@ -11,14 +11,16 @@ record and optionally links work-item references to issues already in DevLake.
 | RFE assessment (`rfe_assess`) | `*.result.md` with an RHAIRFE key in the filename | One assessment per file: subject, score/scale, verdict, criteria, title, evidence |
 | Strategy pipeline (`strat_pipeline`) | `pipeline-data.json` | One processing result per Strategy: reported status/recommendation, scores, source RFE links, batch execution |
 | Strategy fallback | `strat-tasks/*.md` when the batch has no `pipeline-data.json` | Front-matter identifiers, status, title, source RFE links; no inferred execution |
+| Epic Decomposer (`epic_decomposer`) | `<run>/epic-tasks/*-E*.md` (not `*-ai-signals.md`), `<run>/epic-tasks/*-decomposition.md`, `<run>/epic-reviews/*-decomp-review.md`, `<run>/decompose-runs/*.yaml` | Generated Epic → parent Strategy and optional Jira issue, decomposition count/completion, review score/pass/recommendation, batch timing and per-Strategy reported result/count |
 | Usage summaries (`usageMode: summary`) | `<run-directory>/telemetry/usage.json` | Run-level and per-model cost/tokens, activity counts, producer CI identity, timestamps, raw-artifact manifest |
 
 Usage supports the common `agentic-telemetry/v1` contract produced by RFE
 Autofixer, Epic Decomposer, and Strategy pipelines using Claude or Fullsend.
 Usage can be collected alongside a result parser or on its own.
 
-Epic reports, Autofixer YAML reports, Test Plan results, reviews, originals,
-`scores.csv`, and `summary.json` do not currently have result parsers here.
+Epic AI-signal rationale files, Epic HTML reports, Autofixer YAML reports,
+Test Plan results, other reviews, originals, `scores.csv`, and `summary.json`
+do not currently have result parsers here.
 Compressed raw telemetry is referenced by its manifest but is not downloaded.
 The plugin does not receive live OTLP or download GitHub Actions artifacts.
 
@@ -66,7 +68,7 @@ start at the newest run folder instead (see below).
    - **Station**: your reporting category, such as `rfe-creator`,
      `epic-decomposer`, or `strategy-creator`. It is explicitly configured,
      never inferred from a repository name.
-   - **Parser**: RFE assessment, Strategy pipeline, or **Usage summaries only**.
+   - **Parser**: RFE assessment, Strategy pipeline, Epic Decomposer, or **Usage summaries only**.
    - **Usage telemetry**: **Usage summaries** to enable collection.
    - **Branch**: empty uses the repository's default branch.
    - **Path prefix**: optional directory or exact artifact path.
@@ -132,7 +134,7 @@ Repository paths below share `redhat/rhel-ai/agentic-ci/`.
 | --- | --- | --- | --- |
 | `rfe-assess-data` | `rfe_assess` | `off` | `RHAIRFE` |
 | `rfe-autofixer-results` | empty | `summary` | `initiative-rhaistrat` |
-| `epic-decomposer-results` | empty | `summary` | `epic` (if runs are under `epic/`) |
+| `epic-decomposer-results` | `epic_decomposer` | `summary` (optional) | empty for runs at repository root; `epic` if runs are under `epic/` |
 | `strat-pipeline-data` | `strat_pipeline` | `summary` | `RHAISTRAT` (set `runStyle: "job"` if timestamp folders remain) |
 
 Use the directories actually published by each producer; prefixes are not
@@ -173,7 +175,9 @@ Create a scope configuration with
 }
 ```
 
-For Epic usage only, set `parser: ""`, `usageMode: "summary"`, and the stable
+For Epic results, set `parser: "epic_decomposer"` and optionally
+`usageMode: "summary"` to collect telemetry alongside the results. For Epic
+usage only, set `parser: ""`, `usageMode: "summary"`, and the stable
 Epic parent prefix. For Strategy result artifacts, set `parser: "strat_pipeline"`
 and `usageMode: "off"` (or `"summary"` to collect both kinds). When old timestamp
 folders share `RHAISTRAT` with new job folders, set `runStyle: "job"`. The first
@@ -268,6 +272,25 @@ All AISDLC data is currently in plugin-owned tool tables:
 Station observations retain the existing identity of source, blob, path, field
 selector, and observation kind. Usage report identity includes tenant, source,
 results repository, path, and blob; rows are also connection-qualified.
+
+Epic Markdown front matter and run YAML are parsed as structured data, not
+interpreted from prose. A generated Epic has its own station-qualified work
+item ID; its observation links to the parent Strategy as an input and to an
+optional Jira Epic reference as an output. The Jira reference resolves to a
+domain issue only on a unique exact key match. Decomposition and review
+observations belong to the Strategy, as does each YAML `results[]` entry.
+The YAML's `started`/`completed` times are batch times, distinct from usage
+telemetry intervals; `results[].status` is an item result, not an inferred
+batch result. Executions retain raw and normalized batch start/completion,
+duration, `batch_size`, and `total` even when `results: []` contains no Strategy
+observations. Review score has no inferred maximum. Selected source
+files remain in `raw_files` with revision-pinned evidence URIs;
+AI-signal rationale files are deferred.
+Historical run-YAML revisions retain their observations. Batch membership for
+Epic, decomposition, and review observations comes from the most recently
+collected YAML blob for that path (blob ID breaks equal-time ties), not from
+whichever raw row the database returns last. An unreadable current revision
+does not silently reinstate membership from an older revision.
 
 For usage:
 

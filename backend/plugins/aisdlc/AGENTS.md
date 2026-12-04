@@ -1,6 +1,6 @@
 # aisdlc Plugin — Agent Context
 
-Data-source plugin that collects AISDLC station artifacts from GitLab repositories and stores shared observations. The first parsers cover RFE Creator (`rfe-assess-data`) and Strategy Creator (`strat-pipeline-data`).
+Data-source plugin that collects AISDLC station artifacts from GitLab repositories and stores shared observations. Result parsers cover RFE Creator (`rfe-assess-data`), Strategy Creator (`strat-pipeline-data`), and Epic Decomposer (`epic-decomposer-results`).
 
 See [README.md](README.md) for supported data, UI/API configuration, error handling,
 storage, and queries. `agentic-telemetry/v1` usage summaries are supported across
@@ -22,12 +22,12 @@ Single-file verification: `go vet ./plugins/aisdlc/...`
 - `models/` — connection, scope, scope config, observations, and `migrationscripts/register.go`
 - `tasks/` — `collectFiles` → `extractObservations` / `extractUsage` → `linkWorkItems` → `checkDownloads`
 - `tasks/parse/` — pure parsers and identity rules
-- `tasks/testdata/` — small fixtures taken from the two GitLab repos
+- `tasks/testdata/` — small RFE and Strategy source fixtures; Epic source-shaped fixtures live in parser tests
 - `api/` — connections, scopes, scope configs, remote scopes, blueprints
 
 ## History mode
 
-Both repositories keep immutable timestamped batch directories on the branch tip. Collect that tree. Do not walk git history.
+Results repositories keep timestamped or job-named batch directories on the branch tip. Collect that tree. Do not walk git history.
 
 `RHAIRFE/current` and `RHAISTRAT/current` are symlinks to the latest batch. Skip any path segment named `current` or `latest` so the batch is stored once, under its timestamp directory.
 
@@ -37,7 +37,7 @@ Observation identity is `source_id + blob sha + path + field selector + observat
 
 ## Field mapping
 
-Configured on the scope, never inferred from the repo name: `tenant_id`, `source_id`, `station_id`, `parser` (`rfe_assess` or `strat_pipeline`).
+Configured on the scope, never inferred from the repo name: `tenant_id`, `source_id`, `station_id`, `parser` (`rfe_assess`, `strat_pipeline`, or `epic_decomposer`).
 
 `usageMode: "summary"` adds `<run>/telemetry/usage.json` independently of the
 result parser. An empty parser is allowed only with summary ingestion enabled.
@@ -57,7 +57,11 @@ The final `checkDownloads` subtask marks all-download, all-result-download, or a
 
 Batches with no `pipeline-data.json` use `strat-tasks/*.md` front matter. Those files do not identify a run, so they do not create an execution. `jira_key: null` leaves the subject unconfirmed.
 
-`summary.json`, reviews, originals, reports, and `claude-otel.jsonl` are not collected.
+`epic_decomposer` selects Epic tasks (`epic-tasks/*-E*.md`, excluding `*-ai-signals.md`), decomposition summaries, decomposition reviews, and `decompose-runs/*.yaml` under run folders. Only YAML front matter is interpreted in Markdown files; prose stays in the raw file and GitLab evidence link. A generated Epic stays a station work item, linked as an output to a separate Jira work item if its Jira key is present. The parent Strategy is an input link. The YAML supplies an execution and per-Strategy processing results; started/completed times apply to the batch, not to each Strategy. The review score is not assigned a scale from the Markdown body.
+The execution stores source run timestamps, normalized times, duration, batch size, and total even when `results: []` produces no Strategy observations. The execution timing columns are introduced by `20261204000001_add_execution_timing.go`; do not invent a Strategy to preserve empty-batch metadata.
+Retain observations from all run-YAML blob revisions, but use only the latest `collected_at` revision per run-YAML path to associate Epic, decomposition, and review observations with that execution. Break equal-timestamp ties by blob ID; an unreadable latest revision must not restore older membership. Raw-row query order is not authoritative.
+
+Other `summary.json`, originals, HTML reports, and raw `claude-otel.jsonl.gz` are not collected.
 
 ## Conventions
 

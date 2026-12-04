@@ -73,6 +73,13 @@ type AisdlcExecution struct {
 	PipelineIdStatus string `gorm:"type:varchar(32)"`
 	ProjectPath      string `gorm:"type:varchar(255)"`
 	BatchPath        string `gorm:"type:varchar(1024)"`
+	StartedAtRaw     string `gorm:"type:varchar(64)"`
+	CompletedAtRaw   string `gorm:"type:varchar(64)"`
+	StartedAt        *time.Time
+	CompletedAt      *time.Time
+	DurationMs       *int64
+	BatchSize        *int
+	Total            *int
 }
 
 func (AisdlcExecution) TableName() string { return "_tool_aisdlc_executions" }

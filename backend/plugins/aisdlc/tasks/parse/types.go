@@ -61,6 +61,13 @@ type Execution struct {
 	RunIDType        string
 	PipelineIDStatus string
 	BatchPath        string
+	StartedAtRaw     string
+	CompletedAtRaw   string
+	StartedAt        *time.Time
+	CompletedAt      *time.Time
+	DurationMs       *int64
+	BatchSize        *int
+	Total            *int
 }
 
 // Evidence points at the blob entry behind a claim.

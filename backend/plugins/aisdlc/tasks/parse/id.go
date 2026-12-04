@@ -26,6 +26,7 @@ import (
 const (
 	ParserRFE   = "rfe_assess"
 	ParserStrat = "strat_pipeline"
+	ParserEpic  = "epic_decomposer"
 
 	SchemaVersion  = "0.1"
 	MappingVersion = "draft-0.1"
@@ -43,6 +44,7 @@ const (
 	GenericRunID        = "artifacts"
 	IdStatusKeyOnly     = "key_only"
 	IdStatusUnconfirmed = "unconfirmed"
+	IdStatusSourceID    = "source_id"
 )
 
 // ID is the stable identity of a collected record.

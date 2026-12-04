@@ -72,6 +72,23 @@ func Parse(cfg Config, files []File) DraftSet {
 	set := DraftSet{}
 	items := map[string]WorkItem{}
 	execs := map[string]Execution{}
+	epicRuns := map[string]map[string]string{}
+	// Raw files retain every blob revision for a path. Choose the current
+	// run-YAML revision independently of the DB's unspecified row order.
+	// A newer unreadable revision must not resurrect older run membership.
+	currentEpicRuns := map[string]File{}
+	if cfg.Parser == ParserEpic {
+		for _, file := range files {
+			if !Matches(cfg.Parser, file.Path) || epicPath(file.Path) != "run" {
+				continue
+			}
+			previous, exists := currentEpicRuns[file.Path]
+			if !exists || file.CollectedAt.After(previous.CollectedAt) ||
+				(file.CollectedAt.Equal(previous.CollectedAt) && file.BlobID > previous.BlobID) {
+				currentEpicRuns[file.Path] = file
+			}
+		}
+	}
 	for _, file := range files {
 		if !Matches(cfg.Parser, file.Path) {
 			continue
@@ -87,6 +104,8 @@ func Parse(cfg Config, files []File) DraftSet {
 			} else {
 				result, err = parseStratTask(cfg, file)
 			}
+		case ParserEpic:
+			result, err = parseEpicArtifact(cfg, file)
 		default:
 			err = fmt.Errorf("unknown parser %q", cfg.Parser)
 		}
@@ -99,7 +118,44 @@ func Parse(cfg Config, files []File) DraftSet {
 			items[item.ID] = item
 		}
 		if result.execution != nil {
-			execs[result.execution.ID] = *result.execution
+			// Run metadata, like membership, comes from the current YAML. Older
+			// per-item observations are still retained as source history.
+			if cfg.Parser != ParserEpic || currentEpicRuns[file.Path].BlobID == file.BlobID {
+				execs[result.execution.ID] = *result.execution
+			}
+			if cfg.Parser == ParserEpic && currentEpicRuns[file.Path].BlobID == file.BlobID {
+				byStrategy := map[string]string{}
+				for _, obs := range result.observations {
+					byStrategy[obs.WorkItemID] = result.execution.ID
+				}
+				epicRuns[result.execution.BatchPath] = byStrategy
+			}
+		}
+	}
+	// A run YAML explicitly names its Strategies. Associate only artifacts for
+	// those Strategies in the same run, regardless of tree listing order.
+	if cfg.Parser == ParserEpic {
+		for i := range set.Observations {
+			obs := &set.Observations[i]
+			if epicPath(obs.Path) == "run" {
+				continue
+			}
+			subjectID := obs.WorkItemID
+			if epicPath(obs.Path) == "epic" {
+				subjectID = obs.Links[0].WorkItemID // the recorded parent Strategy
+			}
+			obs.ExecutionID = epicRuns[path.Dir(path.Dir(obs.Path))][subjectID]
+			if obs.ExecutionID != "" {
+				// Keep the run-ref unknown only when the YAML cannot establish
+				// the artifact's membership in a batch.
+				unknowns := obs.Unknowns[:0]
+				for _, u := range obs.Unknowns {
+					if u.Field != "run_ref" {
+						unknowns = append(unknowns, u)
+					}
+				}
+				obs.Unknowns = unknowns
+			}
 		}
 	}
 	for _, item := range items {
