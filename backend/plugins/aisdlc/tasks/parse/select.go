@@ -17,7 +17,13 @@ limitations under the License.
 
 package parse
 
-import "strings"
+import (
+	"path"
+	"regexp"
+	"strings"
+)
+
+var epicTaskName = regexp.MustCompile(`^[A-Z][A-Z0-9]+-\d+-E\d+\.md$`)
 
 // TreeEntry is one GitLab repository tree item.
 type TreeEntry struct {
@@ -61,6 +67,25 @@ func isStratTask(path string) bool {
 	return strings.Contains(path, "/strat-tasks/") && strings.HasSuffix(path, ".md")
 }
 
+func epicPath(filePath string) string {
+	dir := path.Dir(filePath)
+	name := path.Base(filePath)
+	switch {
+	case strings.HasSuffix(dir, "/epic-tasks"):
+		if epicTaskName.MatchString(name) {
+			return "epic"
+		}
+		if strings.HasSuffix(name, "-decomposition.md") {
+			return "decomposition"
+		}
+	case strings.HasSuffix(dir, "/epic-reviews") && strings.HasSuffix(name, "-decomp-review.md"):
+		return "review"
+	case strings.HasSuffix(dir, "/decompose-runs") && strings.HasSuffix(name, ".yaml"):
+		return "run"
+	}
+	return ""
+}
+
 // Matches reports whether this parser owns the path.
 func Matches(parser, path string) bool {
 	if path == "" || skippedPath(path) {
@@ -71,6 +96,8 @@ func Matches(parser, path string) bool {
 		return strings.HasSuffix(path, ".result.md")
 	case ParserStrat:
 		return isPipelineData(path) || isStratTask(path)
+	case ParserEpic:
+		return epicPath(path) != ""
 	default:
 		return false
 	}
