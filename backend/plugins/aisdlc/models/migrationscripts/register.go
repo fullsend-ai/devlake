@@ -29,5 +29,6 @@ func All() []plugin.MigrationScript {
 		&addDownloadFailureCounts{},
 		&addIncrementalCollection{},
 		&addRunStyleSelection{},
+		&addExecutionTiming{},
 	}
 }

@@ -240,9 +240,17 @@ func parseEpicRun(cfg Config, file File) (built, error) {
 	if err != nil || completed.Before(started) {
 		return built{}, fmt.Errorf("invalid run completed or completed before started")
 	}
+	if (doc.BatchSize != nil && *doc.BatchSize < 0) || (doc.Total != nil && *doc.Total < 0) {
+		return built{}, fmt.Errorf("invalid run batch_size or total")
+	}
+	startedUTC, completedUTC := started.UTC(), completed.UTC()
+	durationMs := completed.UnixMilli() - started.UnixMilli()
 	exec := Execution{
 		ID: ID(cfg.SourceID, "execution", runDir), SourceID: cfg.SourceID, StationID: cfg.StationID,
 		SourceRunID: runID, RunIDType: "batch_folder", PipelineIDStatus: "unknown", BatchPath: runDir,
+		StartedAtRaw: doc.Started, CompletedAtRaw: doc.Completed,
+		StartedAt: &startedUTC, CompletedAt: &completedUTC, DurationMs: &durationMs,
+		BatchSize: doc.BatchSize, Total: doc.Total,
 	}
 	result := built{execution: &exec}
 	seen := map[string]bool{}

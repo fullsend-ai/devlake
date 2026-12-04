@@ -281,7 +281,9 @@ domain issue only on a unique exact key match. Decomposition and review
 observations belong to the Strategy, as does each YAML `results[]` entry.
 The YAML's `started`/`completed` times are batch times, distinct from usage
 telemetry intervals; `results[].status` is an item result, not an inferred
-batch result. Review score has no inferred maximum. Selected source
+batch result. Executions retain raw and normalized batch start/completion,
+duration, `batch_size`, and `total` even when `results: []` contains no Strategy
+observations. Review score has no inferred maximum. Selected source
 files remain in `raw_files` with revision-pinned evidence URIs;
 AI-signal rationale files are deferred.
 Historical run-YAML revisions retain their observations. Batch membership for

@@ -118,7 +118,11 @@ func Parse(cfg Config, files []File) DraftSet {
 			items[item.ID] = item
 		}
 		if result.execution != nil {
-			execs[result.execution.ID] = *result.execution
+			// Run metadata, like membership, comes from the current YAML. Older
+			// per-item observations are still retained as source history.
+			if cfg.Parser != ParserEpic || currentEpicRuns[file.Path].BlobID == file.BlobID {
+				execs[result.execution.ID] = *result.execution
+			}
 			if cfg.Parser == ParserEpic && currentEpicRuns[file.Path].BlobID == file.BlobID {
 				byStrategy := map[string]string{}
 				for _, obs := range result.observations {

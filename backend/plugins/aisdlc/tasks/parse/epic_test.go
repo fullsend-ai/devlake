@@ -114,6 +114,11 @@ func TestParseEpicRunArtifacts(t *testing.T) {
 	require.Len(t, set.WorkItems, 5) // one Strategy, two generated Epics, two Jira keys
 	require.Equal(t, epicRunDir, set.Executions[0].SourceRunID)
 	require.Equal(t, epicRunDir, set.Executions[0].BatchPath)
+	require.Equal(t, "2026-12-03T21:07:27Z", set.Executions[0].StartedAtRaw)
+	require.Equal(t, "2026-12-03T21:16:50Z", set.Executions[0].CompletedAtRaw)
+	require.EqualValues(t, 563000, *set.Executions[0].DurationMs)
+	require.Equal(t, 50, *set.Executions[0].BatchSize)
+	require.Equal(t, 1, *set.Executions[0].Total)
 
 	byPath := map[string]Observation{}
 	for _, obs := range set.Observations {
@@ -154,6 +159,59 @@ func TestParseEpicRunArtifacts(t *testing.T) {
 	store.Apply(set)
 	store.Apply(Parse(cfg, files))
 	require.Len(t, store.Observations, 5)
+}
+
+func TestParseEpicEmptyRunKeepsBatchTiming(t *testing.T) {
+	file := epicFile("decompose-runs/"+epicRunDir+".yaml", `started: '2026-12-03T21:07:27Z'
+completed: '2026-12-03T21:16:50Z'
+batch_size: 50
+total: 0
+results: []
+`)
+	set := Parse(testConfig(ParserEpic), []File{file})
+	require.Empty(t, set.FileErrors)
+	require.Empty(t, set.Observations)
+	require.Empty(t, set.WorkItems, "do not invent a Strategy for an empty batch")
+	require.Len(t, set.Executions, 1)
+	run := set.Executions[0]
+	require.Equal(t, epicRunDir, run.SourceRunID)
+	require.Equal(t, "2026-12-03T21:07:27Z", run.StartedAtRaw)
+	require.Equal(t, "2026-12-03T21:16:50Z", run.CompletedAtRaw)
+	require.Equal(t, time.Date(2026, 12, 3, 21, 7, 27, 0, time.UTC), *run.StartedAt)
+	require.Equal(t, time.Date(2026, 12, 3, 21, 16, 50, 0, time.UTC), *run.CompletedAt)
+	require.EqualValues(t, 563000, *run.DurationMs)
+	require.Equal(t, 50, *run.BatchSize)
+	require.Equal(t, 0, *run.Total)
+}
+
+func TestEpicRunCorrectionToEmptyKeepsCurrentBatchMetadata(t *testing.T) {
+	files := epicSample()
+	files[4].CollectedAt = time.Date(2026, 12, 3, 21, 17, 0, 0, time.UTC)
+	corrected := files[4]
+	corrected.BlobID = "corrected-empty-run"
+	corrected.CollectedAt = corrected.CollectedAt.Add(time.Hour)
+	corrected.Body = `started: '2026-12-03T21:07:27Z'
+completed: '2026-12-03T21:20:00Z'
+batch_size: 50
+total: 0
+results: []
+`
+	files = append(files, corrected)
+	reversed := slices.Clone(files)
+	slices.Reverse(reversed)
+	for _, order := range [][]File{files, reversed} {
+		set := Parse(testConfig(ParserEpic), order)
+		require.Empty(t, set.FileErrors)
+		require.Len(t, set.Observations, 5) // older item result remains as history
+		require.Len(t, set.Executions, 1)
+		require.Equal(t, "2026-12-03T21:20:00Z", set.Executions[0].CompletedAtRaw)
+		require.Equal(t, 0, *set.Executions[0].Total)
+		for _, obs := range set.Observations {
+			if epicPath(obs.Path) != "run" {
+				require.Empty(t, obs.ExecutionID)
+			}
+		}
+	}
 }
 
 func findJiraKey(t *testing.T, obs Observation) string {

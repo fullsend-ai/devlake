@@ -112,6 +112,13 @@ func saveDraft(db dal.Dal, connectionID uint64, projectPath string, cfg *models.
 			PipelineIdStatus: exec.PipelineIDStatus,
 			ProjectPath:      projectPath,
 			BatchPath:        exec.BatchPath,
+			StartedAtRaw:     exec.StartedAtRaw,
+			CompletedAtRaw:   exec.CompletedAtRaw,
+			StartedAt:        exec.StartedAt,
+			CompletedAt:      exec.CompletedAt,
+			DurationMs:       exec.DurationMs,
+			BatchSize:        exec.BatchSize,
+			Total:            exec.Total,
 		}
 		if err := db.CreateOrUpdate(row); err != nil {
 			return err
