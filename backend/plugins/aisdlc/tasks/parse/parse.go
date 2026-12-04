@@ -73,6 +73,22 @@ func Parse(cfg Config, files []File) DraftSet {
 	items := map[string]WorkItem{}
 	execs := map[string]Execution{}
 	epicRuns := map[string]map[string]string{}
+	// Raw files retain every blob revision for a path. Choose the current
+	// run-YAML revision independently of the DB's unspecified row order.
+	// A newer unreadable revision must not resurrect older run membership.
+	currentEpicRuns := map[string]File{}
+	if cfg.Parser == ParserEpic {
+		for _, file := range files {
+			if !Matches(cfg.Parser, file.Path) || epicPath(file.Path) != "run" {
+				continue
+			}
+			previous, exists := currentEpicRuns[file.Path]
+			if !exists || file.CollectedAt.After(previous.CollectedAt) ||
+				(file.CollectedAt.Equal(previous.CollectedAt) && file.BlobID > previous.BlobID) {
+				currentEpicRuns[file.Path] = file
+			}
+		}
+	}
 	for _, file := range files {
 		if !Matches(cfg.Parser, file.Path) {
 			continue
@@ -103,7 +119,7 @@ func Parse(cfg Config, files []File) DraftSet {
 		}
 		if result.execution != nil {
 			execs[result.execution.ID] = *result.execution
-			if cfg.Parser == ParserEpic {
+			if cfg.Parser == ParserEpic && currentEpicRuns[file.Path].BlobID == file.BlobID {
 				byStrategy := map[string]string{}
 				for _, obs := range result.observations {
 					byStrategy[obs.WorkItemID] = result.execution.ID

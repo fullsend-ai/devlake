@@ -19,8 +19,10 @@ package parse
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -201,6 +203,93 @@ title: Other Strategy
 	require.Len(t, set.Observations, 6)
 	require.Empty(t, set.Observations[5].ExecutionID)
 	require.NotEmpty(t, set.Observations[0].ExecutionID)
+}
+
+func TestEpicRunMembershipUsesLatestYAMLRevision(t *testing.T) {
+	files := epicSample()
+	oldRun := &files[4]
+	oldRun.CollectedAt = time.Date(2026, 12, 3, 21, 17, 0, 0, time.UTC)
+	newRun := *oldRun
+	newRun.BlobID = "corrected-run-blob"
+	newRun.CollectedAt = oldRun.CollectedAt.Add(time.Hour)
+	newRun.Body = strings.ReplaceAll(oldRun.Body, "RHAISTRAT-3149", "RHAISTRAT-9999")
+	files = append(files,
+		epicFile("epic-tasks/RHAISTRAT-9999-E001.md", `---
+epic_id: RHAISTRAT-9999-E001
+parent_strat: RHAISTRAT-9999
+title: Corrected Epic
+---
+`),
+		epicFile("epic-tasks/RHAISTRAT-9999-decomposition.md", `---
+parent_strat: RHAISTRAT-9999
+epic_count: 2
+decompose_complete: true
+---
+`),
+		epicFile("epic-reviews/RHAISTRAT-9999-decomp-review.md", `---
+strat_id: RHAISTRAT-9999
+score: 14
+pass: true
+recommendation: accept
+---
+`),
+		newRun,
+	)
+	check := func(files []File) map[string]string {
+		t.Helper()
+		set := Parse(testConfig(ParserEpic), files)
+		require.Empty(t, set.FileErrors)
+		require.Len(t, set.Observations, 9) // both run-YAML revisions remain as evidence
+		require.Len(t, set.Executions, 1)
+		membership := make(map[string]string)
+		for _, obs := range set.Observations {
+			membership[obs.ID] = obs.ExecutionID
+			if epicPath(obs.Path) == "run" {
+				continue // historical per-item run observations are retained
+			}
+			if strings.Contains(obs.Path, "RHAISTRAT-3149") {
+				require.Empty(t, obs.ExecutionID, "older Strategy must not inherit the corrected run")
+			} else {
+				require.Equal(t, set.Executions[0].ID, obs.ExecutionID)
+			}
+		}
+		return membership
+	}
+	forward := check(files)
+	slices.Reverse(files)
+	require.Equal(t, forward, check(files), "input order must not change batch membership")
+	// Equal collection times have a stable blob-ID tie break rather than
+	// depending on the database's row order.
+	for i := range files {
+		if files[i].BlobID == newRun.BlobID {
+			files[i].CollectedAt = oldRun.CollectedAt
+		}
+	}
+	require.Equal(t, forward, check(files))
+	slices.Reverse(files)
+	require.Equal(t, forward, check(files))
+}
+
+func TestEpicMalformedCurrentYAMLDoesNotReuseOldMembership(t *testing.T) {
+	files := epicSample()
+	files[4].CollectedAt = time.Date(2026, 12, 3, 21, 17, 0, 0, time.UTC)
+	newRun := files[4]
+	newRun.BlobID = "broken-revision"
+	newRun.CollectedAt = newRun.CollectedAt.Add(time.Hour)
+	newRun.Body = "started: ["
+	files = append(files, newRun)
+	reversed := slices.Clone(files)
+	slices.Reverse(reversed)
+	for _, order := range [][]File{files, reversed} {
+		set := Parse(testConfig(ParserEpic), order)
+		require.Len(t, set.FileErrors, 1)
+		require.Len(t, set.Observations, 5) // valid historical YAML result survives
+		for _, obs := range set.Observations {
+			if epicPath(obs.Path) != "run" {
+				require.Empty(t, obs.ExecutionID)
+			}
+		}
+	}
 }
 
 func TestEpicInvalidYAMLAndRunTiming(t *testing.T) {

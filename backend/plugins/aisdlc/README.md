@@ -284,6 +284,11 @@ telemetry intervals; `results[].status` is an item result, not an inferred
 batch result. Review score has no inferred maximum. Selected source
 files remain in `raw_files` with revision-pinned evidence URIs;
 AI-signal rationale files are deferred.
+Historical run-YAML revisions retain their observations. Batch membership for
+Epic, decomposition, and review observations comes from the most recently
+collected YAML blob for that path (blob ID breaks equal-time ties), not from
+whichever raw row the database returns last. An unreadable current revision
+does not silently reinstate membership from an older revision.
 
 For usage:
 
