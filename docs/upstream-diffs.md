@@ -563,7 +563,35 @@ coverage artifacts are uploaded from a follow-on `ubuntu-latest` job with OIDC.
 
 **Rebase notes:** Keep the `test` job aligned with upstream (container, unit
 tests). Re-apply the `Custom plugins coverage` / artifact upload steps and the
-`upload-coverage` job after upstream workflow changes.
+`upload-coverage` job after upstream workflow changes. Do not add a
+`config-ui/**` path or a vitest job here; frontend tests live in
+`config-ui.yml`.
+
+## ci: config-ui vitest in the config-ui workflow
+
+**Files:**
+- `.github/workflows/config-ui.yml`
+- `config-ui/src/routes/pipeline/components/info.test.tsx`
+
+**Reason:** `config-ui` has `yarn test` (vitest) but CI only typechecked and
+linted it. Path filters are workflow-scoped, so running vitest from
+`test.yml` either started the lake-builder job on UI-only pulls or needed a
+custom diff classifier. `config-ui.yml` already installs Node and triggers on
+`config-ui/**`. The same job runs `yarn test` after lint. Triggers are push
+to `main` and pull requests targeting `main`. Pull requests to `release-*`
+do not run this workflow. The pipeline rerun test
+mocks antd `message`: a real `message.success` mounts `Notification` and
+`CSSMotion`, which schedule React updates after Vitest deletes `window` and
+make `yarn test` exit 1.
+
+**Upstream status:** N/A — upstream `config-ui.yml` does not run vitest.
+**Upstream PR:** none — not applicable
+**Owner:** @rsoaresd
+
+**Rebase notes:** Keep `yarn test` in this workflow. Do not move it back into
+`test.yml`. Keep the antd `message` mock in `info.test.tsx`. Keep
+`permissions: contents: read` and `persist-credentials: false` on checkout;
+the push trigger otherwise runs `yarn install` with the default token.
 
 ## config-ui: connection fields for owned plugins
 
