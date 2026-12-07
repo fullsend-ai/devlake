@@ -20,7 +20,7 @@ Single-file verification: `go vet ./plugins/aisdlc/...`
 
 - `impl/impl.go` — plugin interfaces
 - `models/` — connection, scope, scope config, observations, and `migrationscripts/register.go`
-- `tasks/` — `collectFiles` → `extractObservations` / `extractUsage` → `linkWorkItems` → `checkDownloads`
+- `tasks/` — `collectFiles` → `extractObservations` → `extractUsage` / `linkWorkItems` → `checkDownloads`
 - `tasks/parse/` — pure parsers and identity rules
 - `tasks/testdata/` — small RFE and Strategy source fixtures; Epic source-shaped fixtures live in parser tests
 - `api/` — connections, scopes, scope configs, remote scopes, blueprints
@@ -54,6 +54,7 @@ The final `checkDownloads` subtask marks all-download, all-result-download, or a
 `rfe_assess` reads `*.result.md` only. `scores.csv` repeats those totals and is ignored. Each file is one `assessment` observation for the Jira RFE key in the filename. The batch folder is a timestamp with an unspecified timezone, not a CI execution, so no execution row is created. Attempt, pipeline id, and consumed revision stay unknown.
 
 `rfe_autofixer` reads only timestamped RFE `auto-fix-runs/<run>.yaml`, not `issue-snapshot-*.yaml`, split-status files, or `initiative-rhaistrat` reports. Usage selection remains independent: when `usageMode: summary` and the prefix is the repository root, both root-level RFE and nested Initiative summaries stay collected. The YAML `run_id` must match its batch folder. Its aggregate `results` counters, input count, source timestamps, and revision-pinned report URI live on the execution; no success/failed/partial outcome is inferred. Each `per_rfe[]` entry is a processing observation associated with the execution and its source-file selector. `tracker_ref` is the Jira identity when present; older RHAIRFE IDs can also identify a Jira issue. Unresolved producer-local `RFE-xxx` IDs remain station work items, never fabricated Jira issues. Report corrections retain historical observations, while the execution's counts/URI come from the latest collected report revision.
+If the newest Autofixer YAML revision is unreadable, upsert a provenance-only `invalid` execution with its blob and report URI and NULL counts/times, preserving historical per-RFE observations but never marking them current. Queries for current results must require `report_validation_state = 'valid'` and `observation.blob_id = execution.report_blob_id`. Incremental checkpoint `result_parse_failures` blocks advancement only for selected current reports at or above the run watermark; historical invalid revisions do not block progress.
 
 `strat_pipeline` reads `pipeline-data.json` when the batch has one. Each `strategies[]` entry is one `processing_result` observation. A score on that entry stays on the same observation. `source_rfe` is an input link (`source_work_item`), not a causal handoff. The file's `timestamp` identifies a batch execution whose id is the batch folder. `run_id: "artifacts"` is not unique and is not used as the execution id. Pipeline id and attempt stay unknown. Timezone-free timestamps are not normalized.
 

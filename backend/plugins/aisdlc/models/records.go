@@ -41,22 +41,23 @@ func (AisdlcRawFile) TableName() string { return "_tool_aisdlc_raw_files" }
 // AisdlcCheckpoint records collection progress separately from station results.
 type AisdlcCheckpoint struct {
 	common.NoPKModel
-	Id               string `gorm:"primaryKey;type:varchar(64)"`
-	ConnectionId     uint64 `gorm:"primaryKey"`
-	ProjectPath      string `gorm:"type:varchar(255)"`
-	ExaminedRevision string `gorm:"type:varchar(64)"`
-	Branch           string `gorm:"type:varchar(255)"`
-	PathPrefix       string `gorm:"type:varchar(1024)"`
-	CollectionMode   string `gorm:"type:varchar(32)"`
-	RunStyle         string `gorm:"type:varchar(32)"`
-	RunWatermark     string `gorm:"type:varchar(64)"`
-	PendingRun       string `gorm:"type:varchar(64)"`
-	FileCount        int
-	DownloadFailures int
-	SummaryFiles     int
-	SummaryFailures  int
-	ErrorMessage     string `gorm:"type:text"`
-	CollectedAt      time.Time
+	Id                  string `gorm:"primaryKey;type:varchar(64)"`
+	ConnectionId        uint64 `gorm:"primaryKey"`
+	ProjectPath         string `gorm:"type:varchar(255)"`
+	ExaminedRevision    string `gorm:"type:varchar(64)"`
+	Branch              string `gorm:"type:varchar(255)"`
+	PathPrefix          string `gorm:"type:varchar(1024)"`
+	CollectionMode      string `gorm:"type:varchar(32)"`
+	RunStyle            string `gorm:"type:varchar(32)"`
+	RunWatermark        string `gorm:"type:varchar(64)"`
+	PendingRun          string `gorm:"type:varchar(64)"`
+	FileCount           int
+	DownloadFailures    int
+	SummaryFiles        int
+	SummaryFailures     int
+	ResultParseFailures int
+	ErrorMessage        string `gorm:"type:text"`
+	CollectedAt         time.Time
 }
 
 func (AisdlcCheckpoint) TableName() string { return "_tool_aisdlc_checkpoints" }
@@ -91,8 +92,9 @@ type AisdlcExecution struct {
 	ResultsRetrySuccesses *int
 	ReportURI             string `gorm:"type:text"`
 	ReportFilePath        string `gorm:"type:varchar(1024)"`
-	ReportBlobID          string `gorm:"type:varchar(64)"`
+	ReportBlobId          string `gorm:"column:report_blob_id;type:varchar(64)"`
 	ReportStage           string `gorm:"type:varchar(32)"`
+	ReportValidationState string `gorm:"type:varchar(32)"`
 }
 
 func (AisdlcExecution) TableName() string { return "_tool_aisdlc_executions" }

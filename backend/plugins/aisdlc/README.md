@@ -173,16 +173,15 @@ Create a scope configuration with
   "usageMode": "summary",
   "branch": "main",
   "pathPrefix": "",
-  "collectionMode": "full"
+  "collectionMode": "incremental"
 }
 ```
 
 For RFE Auto-Revision, update the existing AISDLC scope to
 `parser: "rfe_autofixer"` and keep `usageMode: "summary"` to collect both the
 run YAML and its sibling `telemetry/usage.json`. Leave `pathPrefix` empty when
-run folders are at the repository root. Use Full tree for the first collection
-if you want to backfill existing runs; incremental mode starts at the newest
-run only.
+run folders are at the repository root. Incremental mode starts at the newest
+run; use Full tree only if you want historical backfill.
 
 For Epic results, set `parser: "epic_decomposer"` and optionally
 `usageMode: "summary"` to collect telemetry alongside the results. For Epic
@@ -311,7 +310,12 @@ unspecified on older reports) is retained. `per_rfe[]` observations carry the ex
 ID and source-file selector; when the RFE has a confirmed Jira key, the
 existing unique-match step can link it to a domain issue. For current entries
 when a report path has been corrected, join observation `blob_id` to execution
-`report_blob_id`; earlier revisions remain as evidence.
+`report_blob_id` and require `report_validation_state = 'valid'`; earlier
+revisions remain as evidence. An unreadable current revision updates the
+execution to `invalid` with its new report blob/URI and NULL counts/timing;
+it cannot silently expose the older revision as current. In incremental mode,
+parse failures on selected reports also hold the watermark so corrections can
+be retried. Older retained malformed revisions do not hold it back.
 
 For usage:
 

@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path"
+	"strings"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -105,7 +106,7 @@ func parseAutofixRun(cfg Config, file File) (built, error) {
 		ResultsReclassify: doc.Results.Reclassify, ResultsErrors: doc.Results.Errors,
 		ResultsRetried: doc.Results.Retried, ResultsRetrySuccesses: doc.Results.RetrySuccesses,
 		ReportURI: blobURI(cfg, file), ReportFilePath: file.Path, ReportBlobID: file.BlobID,
-		ReportStage: doc.ReportStage,
+		ReportStage: doc.ReportStage, ReportValidationState: "valid",
 	}
 	result := built{execution: &exec}
 	for i, item := range doc.PerRFE {
@@ -121,8 +122,7 @@ func parseAutofixRun(cfg Config, file File) (built, error) {
 			subject = jiraWorkItem(item.TrackerRef, "rfe")
 		case item.TrackerRef != "":
 			return built{}, fmt.Errorf("Autofixer per_rfe[%d] has invalid tracker_ref", i)
-		case len(item.ID) > len("RHAIRFE-") && item.ID[:len("RHAIRFE-")] == "RHAIRFE-" &&
-			jiraKeyPattern.MatchString(item.ID):
+		case strings.HasPrefix(item.ID, "RHAIRFE-") && jiraKeyPattern.MatchString(item.ID):
 			subject = jiraWorkItem(item.ID, "rfe")
 		default:
 			subject = WorkItem{
@@ -152,4 +152,18 @@ func parseAutofixRun(cfg Config, file File) (built, error) {
 		result.workItems = append(result.workItems, subject)
 	}
 	return result, nil
+}
+
+// A current unreadable report still has a known path and blob revision. Upsert
+// this provenance-only execution to clear any counts from the prior revision.
+// Historical per-RFE observations stay available, but their blob IDs do not
+// match the current report and must not be shown as current.
+func invalidAutofixExecution(cfg Config, file File) Execution {
+	runDir := path.Dir(path.Dir(file.Path))
+	return Execution{
+		ID: ID(cfg.SourceID, "execution", runDir), SourceID: cfg.SourceID, StationID: cfg.StationID,
+		SourceRunID: path.Base(runDir), RunIDType: "batch_folder", PipelineIDStatus: "unknown",
+		BatchPath: runDir, ReportURI: blobURI(cfg, file), ReportFilePath: file.Path,
+		ReportBlobID: file.BlobID, ReportValidationState: "invalid",
+	}
 }

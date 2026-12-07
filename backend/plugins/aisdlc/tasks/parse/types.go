@@ -81,6 +81,7 @@ type Execution struct {
 	ReportFilePath        string
 	ReportBlobID          string
 	ReportStage           string
+	ReportValidationState string
 }
 
 // Evidence points at the blob entry behind a claim.
@@ -144,4 +145,7 @@ type DraftSet struct {
 	WorkItems    []WorkItem
 	Executions   []Execution
 	FileErrors   []string
+	// CurrentFileErrors identifies unreadable latest Autofixer revisions.
+	// The checkpoint only retries failures in selected incremental runs.
+	CurrentFileErrors []File
 }

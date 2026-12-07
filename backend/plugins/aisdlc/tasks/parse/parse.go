@@ -114,6 +114,11 @@ func Parse(cfg Config, files []File) DraftSet {
 		}
 		if err != nil {
 			set.FileErrors = append(set.FileErrors, file.Path+": "+err.Error())
+			if cfg.Parser == ParserAutofix && currentRunFiles[file.Path].BlobID == file.BlobID {
+				exec := invalidAutofixExecution(cfg, file)
+				execs[exec.ID] = exec
+				set.CurrentFileErrors = append(set.CurrentFileErrors, File{Path: file.Path, CommitSHA: file.CommitSHA})
+			}
 			continue
 		}
 		set.Observations = append(set.Observations, result.observations...)

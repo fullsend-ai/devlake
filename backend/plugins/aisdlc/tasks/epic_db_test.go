@@ -111,8 +111,57 @@ per_rfe: []
 	require.Equal(t, 0, *d.execution.ResultsFailed)
 	require.Nil(t, d.execution.ResultsSplit)
 	require.Equal(t, file.Path, d.execution.ReportFilePath)
-	require.Equal(t, file.BlobID, d.execution.ReportBlobID)
+	require.Equal(t, file.BlobID, d.execution.ReportBlobId)
 	require.Contains(t, d.execution.ReportURI, "/-/blob/commit/"+file.Path)
+}
+
+func TestSaveAutofixCorrectionInvalidatesCurrentExecution(t *testing.T) {
+	const project = "group/autofix"
+	cfg := &models.AisdlcScopeConfig{SourceId: "autofix", StationId: "rfe-autofixer", Parser: parse.ParserAutofix}
+	config := parse.Config{SourceID: cfg.SourceId, StationID: cfg.StationId, Parser: cfg.Parser, ProjectPath: project}
+	a := parse.File{
+		Path:   "20260418-030819/auto-fix-runs/20260418-030819.yaml",
+		BlobID: "valid-a", CommitSHA: "commit-a",
+		CollectedAt: time.Date(2026, 4, 18, 4, 0, 0, 0, time.UTC),
+		Body: `run_id: 20260418-030819
+started: '2026-04-18T03:08:19Z'
+completed: '2026-04-18T03:41:12Z'
+input_count: 1
+results: {passed: 1, failed: 0}
+per_rfe: []
+`,
+	}
+	b := a
+	b.BlobID, b.CommitSHA, b.Body = "unreadable-b", "commit-b", "run_id: ["
+	b.CollectedAt = a.CollectedAt.Add(time.Hour)
+	c := a
+	c.BlobID, c.CommitSHA = "corrected-c", "commit-c"
+	c.CollectedAt = b.CollectedAt.Add(time.Hour)
+	c.Body = strings.Replace(a.Body, "passed: 1", "passed: 0", 1)
+	db := &captureExecutionDal{}
+	for _, step := range []struct {
+		files       []parse.File
+		blob, state string
+		valid       bool
+	}{
+		{[]parse.File{a}, a.BlobID, "valid", true},
+		{[]parse.File{b, a}, b.BlobID, "invalid", false},
+		{[]parse.File{a, b, c}, c.BlobID, "valid", true},
+	} {
+		set := parse.Parse(config, step.files)
+		require.Nil(t, saveDraft(db, 987655, project, cfg, set))
+		require.Equal(t, step.blob, db.execution.ReportBlobId)
+		require.Equal(t, step.state, db.execution.ReportValidationState)
+		if step.valid {
+			require.NotNil(t, db.execution.ResultsPassed)
+			require.NotNil(t, db.execution.StartedAt)
+		} else {
+			require.Nil(t, db.execution.ResultsPassed)
+			require.Nil(t, db.execution.ResultsFailed)
+			require.Nil(t, db.execution.StartedAt)
+			require.Contains(t, db.execution.ReportURI, "/-/blob/commit-b/")
+		}
+	}
 }
 
 // Opt-in lifecycle test against disposable MySQL/Postgres databases. In
@@ -147,10 +196,11 @@ func TestEmptyEpicRunDatabaseLifecycle(t *testing.T) {
 				"results_failed", "results_split", "results_blocked", "results_reclassify",
 				"results_errors", "results_retried", "results_retry_successes",
 				"report_uri", "report_file_path", "report_blob_id",
-				"report_stage",
+				"report_stage", "report_validation_state",
 			} {
 				require.True(t, db.Migrator().HasColumn(table, column), column)
 			}
+			require.True(t, db.Migrator().HasColumn(&models.AisdlcCheckpoint{}, "result_parse_failures"))
 
 			const connectionID = uint64(987655)
 			ownedTables := []dal.Tabler{
@@ -232,7 +282,8 @@ per_rfe:
 			require.Equal(t, 1, *saved.ResultsFailed)
 			require.Equal(t, 0, *saved.ResultsPassed)
 			require.Nil(t, saved.ResultsSplit)
-			require.Equal(t, autofixFile.BlobID, saved.ReportBlobID)
+			require.Equal(t, autofixFile.BlobID, saved.ReportBlobId)
+			require.Equal(t, "valid", saved.ReportValidationState)
 			require.Equal(t, "final", saved.ReportStage)
 			require.Contains(t, saved.ReportURI, "/-/blob/commit/"+autofixFile.Path)
 			var item models.AisdlcObservation
@@ -240,6 +291,42 @@ per_rfe:
 			require.Equal(t, saved.Id, item.ExecutionId)
 			require.Equal(t, "/per_rfe/0", item.FieldSelector)
 			require.Equal(t, autofixFile.BlobID, item.BlobId)
+
+			// Two more extractions at the same report path: an unreadable
+			// correction must clear A's counts, then a valid correction restores
+			// only C's current result without deleting A's evidence.
+			autofixFile.CollectedAt = time.Date(2026, 4, 18, 4, 0, 0, 0, time.UTC)
+			unreadable := autofixFile
+			unreadable.BlobID, unreadable.CommitSHA, unreadable.Body = "unreadable-b", "commit-b", "run_id: ["
+			unreadable.CollectedAt = autofixFile.CollectedAt.Add(time.Hour)
+			config := parse.Config{
+				SourceID: autofixCfg.SourceId, StationID: autofixCfg.StationId,
+				Parser: autofixCfg.Parser, ProjectPath: project, WebBase: "https://gitlab.com",
+			}
+			invalid := parse.Parse(config, []parse.File{unreadable, autofixFile})
+			require.Len(t, invalid.FileErrors, 1)
+			require.Nil(t, saveDraft(d, connectionID, project, autofixCfg, invalid))
+			saved = models.AisdlcExecution{}
+			require.Nil(t, d.First(&saved, dal.Where("id = ? AND connection_id = ?", autofixSet.Executions[0].ID, connectionID)))
+			require.Equal(t, "invalid", saved.ReportValidationState)
+			require.Equal(t, unreadable.BlobID, saved.ReportBlobId)
+			require.Nil(t, saved.ResultsFailed)
+			require.Nil(t, saved.StartedAt)
+			var retained models.AisdlcObservation
+			require.Nil(t, d.First(&retained, dal.Where("id = ? AND connection_id = ?", autofixSet.Observations[0].ID, connectionID)))
+
+			corrected := autofixFile
+			corrected.BlobID, corrected.CommitSHA = "corrected-c", "commit-c"
+			corrected.CollectedAt = unreadable.CollectedAt.Add(time.Hour)
+			corrected.Body = strings.Replace(autofixFile.Body, "failed: 1", "failed: 0", 1)
+			valid := parse.Parse(config, []parse.File{unreadable, corrected, autofixFile})
+			require.Empty(t, valid.CurrentFileErrors)
+			require.Nil(t, saveDraft(d, connectionID, project, autofixCfg, valid))
+			saved = models.AisdlcExecution{}
+			require.Nil(t, d.First(&saved, dal.Where("id = ? AND connection_id = ?", autofixSet.Executions[0].ID, connectionID)))
+			require.Equal(t, "valid", saved.ReportValidationState)
+			require.Equal(t, corrected.BlobID, saved.ReportBlobId)
+			require.Equal(t, 0, *saved.ResultsFailed)
 		})
 	}
 }

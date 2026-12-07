@@ -111,6 +111,7 @@ func TestParseAutofixReportKeepsAggregateAndLinksItems(t *testing.T) {
 	require.EqualValues(t, 1973000, *exec.DurationMs)
 	require.Contains(t, exec.ReportURI, "/-/blob/autofix-commit/"+file.Path)
 	require.Equal(t, file.BlobID, exec.ReportBlobID)
+	require.Equal(t, "valid", exec.ReportValidationState)
 	require.Equal(t, file.Path, exec.ReportFilePath)
 	require.Equal(t, "RHAIRFE-1889", set.Observations[0].SubjectKey)
 	require.Equal(t, "RFE-001", set.Observations[1].SubjectKey)
@@ -156,6 +157,44 @@ per_rfe: []
 		require.Equal(t, newFile.BlobID, set.Executions[0].ReportBlobID)
 		require.Equal(t, 0, *set.Executions[0].InputCount)
 	}
+}
+
+func TestAutofixUnreadableCorrectionInvalidatesCurrentRun(t *testing.T) {
+	a := autofixFixture()
+	b := a
+	b.BlobID = "unreadable-blob"
+	b.CommitSHA = "new-commit"
+	b.CollectedAt = a.CollectedAt.Add(time.Hour)
+	b.Body = "run_id: ["
+	c := b
+	c.BlobID = "corrected-blob"
+	c.CollectedAt = b.CollectedAt.Add(time.Hour)
+	c.Body = strings.ReplaceAll(a.Body, "  failed: 1", "  failed: 0")
+	cfg := testConfig(ParserAutofix)
+	for _, files := range [][]File{{a, b}, {b, a}} {
+		set := Parse(cfg, files)
+		require.Len(t, set.FileErrors, 1)
+		require.Len(t, set.CurrentFileErrors, 1)
+		require.Len(t, set.Observations, 3, "keep historical item evidence")
+		require.Len(t, set.Executions, 1)
+		run := set.Executions[0]
+		require.Equal(t, "invalid", run.ReportValidationState)
+		require.Equal(t, b.BlobID, run.ReportBlobID)
+		require.Contains(t, run.ReportURI, "/-/blob/new-commit/")
+		require.Nil(t, run.ResultsPassed)
+		require.Nil(t, run.ResultsFailed)
+		require.Nil(t, run.StartedAt)
+		for _, obs := range set.Observations {
+			require.Equal(t, run.ID, obs.ExecutionID)
+			require.NotEqual(t, run.ReportBlobID, obs.BlobID)
+		}
+	}
+	set := Parse(cfg, []File{b, c, a})
+	require.Len(t, set.Executions, 1)
+	require.Equal(t, "valid", set.Executions[0].ReportValidationState)
+	require.Equal(t, c.BlobID, set.Executions[0].ReportBlobID)
+	require.Equal(t, 0, *set.Executions[0].ResultsFailed)
+	require.Empty(t, set.CurrentFileErrors, "historical malformed revision must not block correction")
 }
 
 func TestAutofixProducerLocalIDsAreRunScoped(t *testing.T) {

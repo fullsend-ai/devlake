@@ -35,7 +35,10 @@ var ExtractUsageMeta = plugin.SubTaskMeta{
 	EnabledByDefault: true,
 	Description:      "Normalize agentic-telemetry/v1 usage summaries",
 	DomainTypes:      []string{plugin.DOMAIN_TYPE_CODE},
-	Dependencies:     []*plugin.SubTaskMeta{&CollectFilesMeta},
+	// ExtractObservations updates checkpoint parse-failure state; serializing
+	// these extractors also prevents concurrent checkpoint diagnostics writes
+	// from overwriting that state.
+	Dependencies: []*plugin.SubTaskMeta{&ExtractObservationsMeta},
 }
 
 func ExtractUsage(taskCtx plugin.SubTaskContext) errors.Error {
