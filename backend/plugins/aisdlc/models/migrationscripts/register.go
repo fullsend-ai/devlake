@@ -30,5 +30,6 @@ func All() []plugin.MigrationScript {
 		&addIncrementalCollection{},
 		&addRunStyleSelection{},
 		&addExecutionTiming{},
+		&addAutofixRunResults{},
 	}
 }

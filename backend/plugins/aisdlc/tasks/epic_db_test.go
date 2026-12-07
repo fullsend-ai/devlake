@@ -86,6 +86,35 @@ results: []
 	require.Equal(t, 0, *d.execution.Total)
 }
 
+func TestSaveEmptyAutofixRunExecution(t *testing.T) {
+	cfg := &models.AisdlcScopeConfig{SourceId: "autofix", StationId: "rfe-autofixer", Parser: parse.ParserAutofix}
+	file := parse.File{
+		Path: "20260418-030819/auto-fix-runs/20260418-030819.yaml", BlobID: "autofix-blob", CommitSHA: "commit",
+		Body: `run_id: 20260418-030819
+started: '2026-04-18T03:08:19Z'
+completed: '2026-04-18T03:41:12Z'
+input_count: 0
+results: {passed: 0, failed: 0, errors: 0}
+per_rfe: []
+`,
+	}
+	set := parse.Parse(parse.Config{
+		SourceID: cfg.SourceId, StationID: cfg.StationId, Parser: cfg.Parser,
+		ProjectPath: "group/autofix", WebBase: "https://gitlab.com",
+	}, []parse.File{file})
+	require.Empty(t, set.FileErrors)
+	require.Empty(t, set.Observations)
+	d := &captureExecutionDal{}
+	require.Nil(t, saveDraft(d, 987655, "group/autofix", cfg, set))
+	require.Equal(t, 0, *d.execution.InputCount)
+	require.Equal(t, 0, *d.execution.ResultsPassed)
+	require.Equal(t, 0, *d.execution.ResultsFailed)
+	require.Nil(t, d.execution.ResultsSplit)
+	require.Equal(t, file.Path, d.execution.ReportFilePath)
+	require.Equal(t, file.BlobID, d.execution.ReportBlobID)
+	require.Contains(t, d.execution.ReportURI, "/-/blob/commit/"+file.Path)
+}
+
 // Opt-in lifecycle test against disposable MySQL/Postgres databases. In
 // particular, an empty results array must not discard the batch's timing.
 func TestEmptyEpicRunDatabaseLifecycle(t *testing.T) {
@@ -114,15 +143,28 @@ func TestEmptyEpicRunDatabaseLifecycle(t *testing.T) {
 			table := &models.AisdlcExecution{}
 			for _, column := range []string{
 				"started_at_raw", "completed_at_raw", "started_at", "completed_at",
-				"duration_ms", "batch_size", "total",
+				"duration_ms", "batch_size", "total", "input_count", "results_passed",
+				"results_failed", "results_split", "results_blocked", "results_reclassify",
+				"results_errors", "results_retried", "results_retry_successes",
+				"report_uri", "report_file_path", "report_blob_id",
+				"report_stage",
 			} {
 				require.True(t, db.Migrator().HasColumn(table, column), column)
 			}
 
 			const connectionID = uint64(987655)
-			require.Nil(t, d.Delete(table, dal.Where("connection_id = ?", connectionID)))
+			ownedTables := []dal.Tabler{
+				&models.AisdlcEvidence{}, &models.AisdlcItemLink{},
+				&models.AisdlcUnknown{}, &models.AisdlcTime{},
+				&models.AisdlcObservation{}, &models.AisdlcWorkItem{}, table,
+			}
+			for _, owned := range ownedTables {
+				require.Nil(t, d.Delete(owned, dal.Where("connection_id = ?", connectionID)))
+			}
 			t.Cleanup(func() {
-				_ = d.Delete(table, dal.Where("connection_id = ?", connectionID))
+				for _, owned := range ownedTables {
+					_ = d.Delete(owned, dal.Where("connection_id = ?", connectionID))
+				}
 			})
 			cfg := &models.AisdlcScopeConfig{
 				TenantId: "tenant", SourceId: "epic-empty-test", StationId: "epic-decomposer",
@@ -160,6 +202,44 @@ results: []
 			require.EqualValues(t, 563000, *saved.DurationMs)
 			require.Equal(t, 50, *saved.BatchSize)
 			require.Equal(t, 0, *saved.Total)
+
+			autofixCfg := &models.AisdlcScopeConfig{SourceId: "autofix", StationId: "rfe-autofixer", Parser: parse.ParserAutofix}
+			autofixFile := parse.File{
+				Path:   "20260418-030819/auto-fix-runs/20260418-030819.yaml",
+				BlobID: "autofix-blob", CommitSHA: "commit",
+				Body: `type: rfe
+report_stage: final
+run_id: 20260418-030819
+started: '2026-04-18T03:08:19Z'
+completed: '2026-04-18T03:41:12Z'
+input_count: 1
+results: {passed: 0, failed: 1, errors: 0}
+per_rfe:
+- id: RHAIRFE-1889
+  tracker_ref: RHAIRFE-1889
+  recommendation: submit
+`,
+			}
+			autofixSet := parse.Parse(parse.Config{
+				SourceID: autofixCfg.SourceId, StationID: autofixCfg.StationId,
+				Parser: autofixCfg.Parser, ProjectPath: project, WebBase: "https://gitlab.com",
+			}, []parse.File{autofixFile})
+			require.Empty(t, autofixSet.FileErrors)
+			require.Len(t, autofixSet.Observations, 1)
+			require.Nil(t, saveDraft(d, connectionID, project, autofixCfg, autofixSet))
+			saved = models.AisdlcExecution{}
+			require.Nil(t, d.First(&saved, dal.Where("id = ? AND connection_id = ?", autofixSet.Executions[0].ID, connectionID)))
+			require.Equal(t, 1, *saved.ResultsFailed)
+			require.Equal(t, 0, *saved.ResultsPassed)
+			require.Nil(t, saved.ResultsSplit)
+			require.Equal(t, autofixFile.BlobID, saved.ReportBlobID)
+			require.Equal(t, "final", saved.ReportStage)
+			require.Contains(t, saved.ReportURI, "/-/blob/commit/"+autofixFile.Path)
+			var item models.AisdlcObservation
+			require.Nil(t, d.First(&item, dal.Where("id = ? AND connection_id = ?", autofixSet.Observations[0].ID, connectionID)))
+			require.Equal(t, saved.Id, item.ExecutionId)
+			require.Equal(t, "/per_rfe/0", item.FieldSelector)
+			require.Equal(t, autofixFile.BlobID, item.BlobId)
 		})
 	}
 }

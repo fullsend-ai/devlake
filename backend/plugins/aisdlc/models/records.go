@@ -64,22 +64,35 @@ func (AisdlcCheckpoint) TableName() string { return "_tool_aisdlc_checkpoints" }
 // AisdlcExecution is a batch the source file itself identified.
 type AisdlcExecution struct {
 	common.NoPKModel
-	Id               string `gorm:"primaryKey;type:varchar(64)"`
-	ConnectionId     uint64 `gorm:"primaryKey"`
-	SourceId         string `gorm:"type:varchar(255)"`
-	StationId        string `gorm:"type:varchar(255)"`
-	SourceRunId      string `gorm:"type:varchar(255)"`
-	RunIdType        string `gorm:"type:varchar(64)"`
-	PipelineIdStatus string `gorm:"type:varchar(32)"`
-	ProjectPath      string `gorm:"type:varchar(255)"`
-	BatchPath        string `gorm:"type:varchar(1024)"`
-	StartedAtRaw     string `gorm:"type:varchar(64)"`
-	CompletedAtRaw   string `gorm:"type:varchar(64)"`
-	StartedAt        *time.Time
-	CompletedAt      *time.Time
-	DurationMs       *int64
-	BatchSize        *int
-	Total            *int
+	Id                    string `gorm:"primaryKey;type:varchar(64)"`
+	ConnectionId          uint64 `gorm:"primaryKey"`
+	SourceId              string `gorm:"type:varchar(255)"`
+	StationId             string `gorm:"type:varchar(255)"`
+	SourceRunId           string `gorm:"type:varchar(255)"`
+	RunIdType             string `gorm:"type:varchar(64)"`
+	PipelineIdStatus      string `gorm:"type:varchar(32)"`
+	ProjectPath           string `gorm:"type:varchar(255)"`
+	BatchPath             string `gorm:"type:varchar(1024)"`
+	StartedAtRaw          string `gorm:"type:varchar(64)"`
+	CompletedAtRaw        string `gorm:"type:varchar(64)"`
+	StartedAt             *time.Time
+	CompletedAt           *time.Time
+	DurationMs            *int64
+	BatchSize             *int
+	Total                 *int
+	InputCount            *int
+	ResultsPassed         *int
+	ResultsFailed         *int
+	ResultsSplit          *int
+	ResultsBlocked        *int
+	ResultsReclassify     *int
+	ResultsErrors         *int
+	ResultsRetried        *int
+	ResultsRetrySuccesses *int
+	ReportURI             string `gorm:"type:text"`
+	ReportFilePath        string `gorm:"type:varchar(1024)"`
+	ReportBlobID          string `gorm:"type:varchar(64)"`
+	ReportStage           string `gorm:"type:varchar(32)"`
 }
 
 func (AisdlcExecution) TableName() string { return "_tool_aisdlc_executions" }

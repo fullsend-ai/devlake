@@ -24,9 +24,10 @@ import (
 )
 
 const (
-	ParserRFE   = "rfe_assess"
-	ParserStrat = "strat_pipeline"
-	ParserEpic  = "epic_decomposer"
+	ParserRFE     = "rfe_assess"
+	ParserStrat   = "strat_pipeline"
+	ParserEpic    = "epic_decomposer"
+	ParserAutofix = "rfe_autofixer"
 
 	SchemaVersion  = "0.1"
 	MappingVersion = "draft-0.1"

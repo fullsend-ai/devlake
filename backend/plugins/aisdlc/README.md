@@ -9,6 +9,7 @@ record and optionally links work-item references to issues already in DevLake.
 | Selection | Files | Stored information |
 | --- | --- | --- |
 | RFE assessment (`rfe_assess`) | `*.result.md` with an RHAIRFE key in the filename | One assessment per file: subject, score/scale, verdict, criteria, title, evidence |
+| RFE Auto-Revision (`rfe_autofixer`) | `<run>/auto-fix-runs/<run>.yaml` for RFE timestamp runs | Run execution: reported aggregate counters, timing, source report; one linked observation per `per_rfe[]` entry |
 | Strategy pipeline (`strat_pipeline`) | `pipeline-data.json` | One processing result per Strategy: reported status/recommendation, scores, source RFE links, batch execution |
 | Strategy fallback | `strat-tasks/*.md` when the batch has no `pipeline-data.json` | Front-matter identifiers, status, title, source RFE links; no inferred execution |
 | Epic Decomposer (`epic_decomposer`) | `<run>/epic-tasks/*-E*.md` (not `*-ai-signals.md`), `<run>/epic-tasks/*-decomposition.md`, `<run>/epic-reviews/*-decomp-review.md`, `<run>/decompose-runs/*.yaml` | Generated Epic → parent Strategy and optional Jira issue, decomposition count/completion, review score/pass/recommendation, batch timing and per-Strategy reported result/count |
@@ -18,7 +19,7 @@ Usage supports the common `agentic-telemetry/v1` contract produced by RFE
 Autofixer, Epic Decomposer, and Strategy pipelines using Claude or Fullsend.
 Usage can be collected alongside a result parser or on its own.
 
-Epic AI-signal rationale files, Epic HTML reports, Autofixer YAML reports,
+Epic AI-signal rationale files, Epic HTML reports, Autofixer issue snapshots and initiative reports,
 Test Plan results, other reviews, originals, `scores.csv`, and `summary.json`
 do not currently have result parsers here.
 Compressed raw telemetry is referenced by its manifest but is not downloaded.
@@ -68,7 +69,7 @@ start at the newest run folder instead (see below).
    - **Station**: your reporting category, such as `rfe-creator`,
      `epic-decomposer`, or `strategy-creator`. It is explicitly configured,
      never inferred from a repository name.
-   - **Parser**: RFE assessment, Strategy pipeline, Epic Decomposer, or **Usage summaries only**.
+   - **Parser**: RFE assessment, RFE Auto-Revision, Strategy pipeline, Epic Decomposer, or **Usage summaries only**.
    - **Usage telemetry**: **Usage summaries** to enable collection.
    - **Branch**: empty uses the repository's default branch.
    - **Path prefix**: optional directory or exact artifact path.
@@ -106,8 +107,9 @@ formats still cannot be ordered against each other; select a parent containing
 only one timestamp format. Run-style selection has no effect in Full tree mode.
 All selected artifacts
 must live under supported run folders. Configure `pathPrefix` as the stable
-parent of the runs for this station (e.g. `initiative-rhaistrat`, `epic`, or
-`RHAISTRAT`); the plugin finds the newest folder and remembers its own
+parent of the runs for this station (for example `epic` or `RHAISTRAT`),
+or leave it empty when runs are at the repository root. The plugin finds the
+newest folder and remembers its own
 watermark. Do **not** configure a specific run or file: a fixed run prefix
 cannot discover future siblings. If you change the branch, prefix, run style,
 or switch from full-tree mode, the next incremental sync seeds
@@ -133,7 +135,7 @@ Repository paths below share `redhat/rhel-ai/agentic-ci/`.
 | Results repository | Result parser | Usage mode | Example path prefix |
 | --- | --- | --- | --- |
 | `rfe-assess-data` | `rfe_assess` | `off` | `RHAIRFE` |
-| `rfe-autofixer-results` | empty | `summary` | `initiative-rhaistrat` |
+| `rfe-autofixer-results` | `rfe_autofixer` | `summary` (optional) | empty for RFE runs at repository root |
 | `epic-decomposer-results` | `epic_decomposer` | `summary` (optional) | empty for runs at repository root; `epic` if runs are under `epic/` |
 | `strat-pipeline-data` | `strat_pipeline` | `summary` | `RHAISTRAT` (set `runStyle: "job"` if timestamp folders remain) |
 
@@ -161,19 +163,26 @@ Create a scope configuration with
 
 ```json
 {
-  "name": "RFE initiative usage",
+  "name": "RFE Auto-Revision results and usage",
   "entities": ["CODE"],
   "tenantId": "rhai",
   "sourceId": "rfe-autofixer-results",
-  "stationId": "rfe-creator",
-  "displayName": "RFE Creator",
-  "parser": "",
+  "stationId": "rfe-autofixer",
+  "displayName": "RFE Auto-Revision",
+  "parser": "rfe_autofixer",
   "usageMode": "summary",
   "branch": "main",
-  "pathPrefix": "initiative-rhaistrat",
-  "collectionMode": "incremental"
+  "pathPrefix": "",
+  "collectionMode": "full"
 }
 ```
+
+For RFE Auto-Revision, update the existing AISDLC scope to
+`parser: "rfe_autofixer"` and keep `usageMode: "summary"` to collect both the
+run YAML and its sibling `telemetry/usage.json`. Leave `pathPrefix` empty when
+run folders are at the repository root. Use Full tree for the first collection
+if you want to backfill existing runs; incremental mode starts at the newest
+run only.
 
 For Epic results, set `parser: "epic_decomposer"` and optionally
 `usageMode: "summary"` to collect telemetry alongside the results. For Epic
@@ -202,8 +211,9 @@ Replace `42` with the returned scope-configuration ID:
 
 Attach that scope to a project blueprint through Config UI. The existing
 `CODE` entity selection enables the plugin's subtasks, including `extractUsage`.
-For an existing configuration, use `PATCH` on its scope-config endpoint to set
-`usageMode: "summary"`.
+For an existing usage-only configuration, use `PATCH` on its scope-config
+endpoint to set `parser: "rfe_autofixer"` and `pathPrefix: ""`, keeping
+`usageMode: "summary"` and its existing stable `sourceId` and `stationId`.
 
 ## Usage contract and interpretation
 
@@ -291,6 +301,17 @@ Epic, decomposition, and review observations comes from the most recently
 collected YAML blob for that path (blob ID breaks equal-time ties), not from
 whichever raw row the database returns last. An unreadable current revision
 does not silently reinstate membership from an older revision.
+
+RFE Autofixer run executions retain the YAML's aggregate counts (`passed`,
+`failed`, `split`, `blocked`, `reclassify`, `errors`, `retried`, and
+`retry_successes`), `input_count`, run timing, and a revision-pinned GitLab
+report URI. These are producer-reported counters, **not** an inferred
+success/failed/partial outcome. The report stage (`final`, `pre_submit`, or
+unspecified on older reports) is retained. `per_rfe[]` observations carry the execution
+ID and source-file selector; when the RFE has a confirmed Jira key, the
+existing unique-match step can link it to a domain issue. For current entries
+when a report path has been corrected, join observation `blob_id` to execution
+`report_blob_id`; earlier revisions remain as evidence.
 
 For usage:
 

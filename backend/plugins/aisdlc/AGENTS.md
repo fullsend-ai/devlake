@@ -1,6 +1,6 @@
 # aisdlc Plugin — Agent Context
 
-Data-source plugin that collects AISDLC station artifacts from GitLab repositories and stores shared observations. Result parsers cover RFE Creator (`rfe-assess-data`), Strategy Creator (`strat-pipeline-data`), and Epic Decomposer (`epic-decomposer-results`).
+Data-source plugin that collects AISDLC station artifacts from GitLab repositories and stores shared observations. Result parsers cover RFE Creator (`rfe-assess-data`), RFE Autofixer (`rfe-autofixer-results`), Strategy Creator (`strat-pipeline-data`), and Epic Decomposer (`epic-decomposer-results`).
 
 See [README.md](README.md) for supported data, UI/API configuration, error handling,
 storage, and queries. `agentic-telemetry/v1` usage summaries are supported across
@@ -37,7 +37,7 @@ Observation identity is `source_id + blob sha + path + field selector + observat
 
 ## Field mapping
 
-Configured on the scope, never inferred from the repo name: `tenant_id`, `source_id`, `station_id`, `parser` (`rfe_assess`, `strat_pipeline`, or `epic_decomposer`).
+Configured on the scope, never inferred from the repo name: `tenant_id`, `source_id`, `station_id`, `parser` (`rfe_assess`, `rfe_autofixer`, `strat_pipeline`, or `epic_decomposer`).
 
 `usageMode: "summary"` adds `<run>/telemetry/usage.json` independently of the
 result parser. An empty parser is allowed only with summary ingestion enabled.
@@ -52,6 +52,8 @@ Only known schema versions are interpreted. Database failures remain fatal.
 The final `checkDownloads` subtask marks all-download, all-result-download, or all-summary-download failures as failed only after valid files are processed. Checkpoint diagnostics are byte-bounded.
 
 `rfe_assess` reads `*.result.md` only. `scores.csv` repeats those totals and is ignored. Each file is one `assessment` observation for the Jira RFE key in the filename. The batch folder is a timestamp with an unspecified timezone, not a CI execution, so no execution row is created. Attempt, pipeline id, and consumed revision stay unknown.
+
+`rfe_autofixer` reads only timestamped RFE `auto-fix-runs/<run>.yaml`, not `issue-snapshot-*.yaml`, split-status files, or `initiative-rhaistrat` reports. Usage selection remains independent: when `usageMode: summary` and the prefix is the repository root, both root-level RFE and nested Initiative summaries stay collected. The YAML `run_id` must match its batch folder. Its aggregate `results` counters, input count, source timestamps, and revision-pinned report URI live on the execution; no success/failed/partial outcome is inferred. Each `per_rfe[]` entry is a processing observation associated with the execution and its source-file selector. `tracker_ref` is the Jira identity when present; older RHAIRFE IDs can also identify a Jira issue. Unresolved producer-local `RFE-xxx` IDs remain station work items, never fabricated Jira issues. Report corrections retain historical observations, while the execution's counts/URI come from the latest collected report revision.
 
 `strat_pipeline` reads `pipeline-data.json` when the batch has one. Each `strategies[]` entry is one `processing_result` observation. A score on that entry stays on the same observation. `source_rfe` is an input link (`source_work_item`), not a causal handoff. The file's `timestamp` identifies a batch execution whose id is the batch folder. `run_id: "artifacts"` is not unique and is not used as the execution id. Pipeline id and attempt stay unknown. Timezone-free timestamps are not normalized.
 

@@ -289,6 +289,46 @@ func TestListIncrementalEpicArtifactsAtRepositoryRoot(t *testing.T) {
 	}
 }
 
+func TestListIncrementalAutofixRetainsInitiativeUsage(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Query().Get("path") {
+		case "":
+			_, _ = w.Write([]byte(`[
+				{"path":"20261120-041537","type":"tree"},
+				{"path":"initiative-rhaistrat","type":"tree"}
+			]`))
+		case "initiative-rhaistrat":
+			_, _ = w.Write([]byte(`[{"path":"initiative-rhaistrat/20261124-080819","type":"tree"}]`))
+		case "initiative-rhaistrat/20261124-080819":
+			_, _ = w.Write([]byte(`[{"id":"initiative","path":"initiative-rhaistrat/20261124-080819/telemetry/usage.json","type":"blob"}]`))
+		case "20261120-041537":
+			_, _ = w.Write([]byte(`[
+				{"id":"rfe","path":"20261120-041537/auto-fix-runs/20261120-041537.yaml","type":"blob"},
+				{"id":"usage","path":"20261120-041537/telemetry/usage.json","type":"blob"}
+			]`))
+		default:
+			t.Errorf("unexpected directory: %s", r.URL.String())
+			_, _ = w.Write([]byte(`[]`))
+		}
+	}))
+	defer server.Close()
+	client := &GitlabClient{Base: server.URL, HTTP: server.Client(), Header: http.Header{}}
+	entries, latest, err := client.ListIncrementalBlobs(
+		context.Background(), "group/autofix", "sha", "", parse.ParserAutofix, true, "", "",
+	)
+	require.NoError(t, err)
+	require.Equal(t, "20261124-080819", latest)
+	require.Len(t, entries, 1)
+	require.Equal(t, "initiative", entries[0].ID)
+
+	entries, latest, err = client.ListIncrementalBlobs(
+		context.Background(), "group/autofix", "sha", "", parse.ParserAutofix, true, "20261120-041537", "",
+	)
+	require.NoError(t, err)
+	require.Equal(t, "20261124-080819", latest)
+	require.Len(t, entries, 3)
+}
+
 func TestNewGitlabClientFallsBackToPrivateToken(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "" {
