@@ -66,6 +66,11 @@ func ExtractObservations(taskCtx plugin.SubTaskContext) errors.Error {
 	if err := saveDraft(db, data.Connection.ID, projectPath, cfg, set); err != nil {
 		return err
 	}
+	if cfg.Parser == parse.ParserAutofix && cfg.Incremental() {
+		if err := recordAutofixParseFailures(db, data.Connection.ID, projectPath, set.CurrentFileErrors); err != nil {
+			return err
+		}
+	}
 	if len(set.FileErrors) == 0 {
 		return nil
 	}
@@ -76,6 +81,36 @@ func ExtractObservations(taskCtx plugin.SubTaskContext) errors.Error {
 		return err
 	}
 	return nil
+}
+
+// Historical bad blobs can stay in raw_files indefinitely. Only failures in
+// the current selected run range may prevent the incremental watermark from
+// advancing. CollectFiles stamps selected blobs with the examined commit.
+func recordAutofixParseFailures(db dal.Dal, connectionID uint64, projectPath string, failures []parse.File) errors.Error {
+	checkpoint := &models.AisdlcCheckpoint{}
+	if err := db.First(checkpoint, dal.Where("id = ? AND connection_id = ?", checkpointID(connectionID, projectPath), connectionID)); err != nil {
+		return err
+	}
+	floor := checkpoint.RunWatermark
+	if floor == "" {
+		floor = checkpoint.PendingRun
+	}
+	for _, file := range failures {
+		if file.CommitSHA != checkpoint.ExaminedRevision {
+			continue
+		}
+		if floor != "" {
+			cmp, err := compareRuns(runID(file.Path), floor)
+			if err != nil {
+				return errors.BadInput.Wrap(err, "compare Autofixer run")
+			}
+			if cmp < 0 {
+				continue
+			}
+		}
+		checkpoint.ResultParseFailures++
+	}
+	return db.Update(checkpoint)
 }
 
 // filesFromRaw keeps each blob's collection time. A file that is no longer in the
@@ -102,23 +137,37 @@ func saveDraft(db dal.Dal, connectionID uint64, projectPath string, cfg *models.
 	params := scopeStamp(connectionID, projectPath)
 	for _, exec := range set.Executions {
 		row := &models.AisdlcExecution{
-			NoPKModel:        params,
-			Id:               exec.ID,
-			ConnectionId:     connectionID,
-			SourceId:         exec.SourceID,
-			StationId:        exec.StationID,
-			SourceRunId:      exec.SourceRunID,
-			RunIdType:        exec.RunIDType,
-			PipelineIdStatus: exec.PipelineIDStatus,
-			ProjectPath:      projectPath,
-			BatchPath:        exec.BatchPath,
-			StartedAtRaw:     exec.StartedAtRaw,
-			CompletedAtRaw:   exec.CompletedAtRaw,
-			StartedAt:        exec.StartedAt,
-			CompletedAt:      exec.CompletedAt,
-			DurationMs:       exec.DurationMs,
-			BatchSize:        exec.BatchSize,
-			Total:            exec.Total,
+			NoPKModel:             params,
+			Id:                    exec.ID,
+			ConnectionId:          connectionID,
+			SourceId:              exec.SourceID,
+			StationId:             exec.StationID,
+			SourceRunId:           exec.SourceRunID,
+			RunIdType:             exec.RunIDType,
+			PipelineIdStatus:      exec.PipelineIDStatus,
+			ProjectPath:           projectPath,
+			BatchPath:             exec.BatchPath,
+			StartedAtRaw:          exec.StartedAtRaw,
+			CompletedAtRaw:        exec.CompletedAtRaw,
+			StartedAt:             exec.StartedAt,
+			CompletedAt:           exec.CompletedAt,
+			DurationMs:            exec.DurationMs,
+			BatchSize:             exec.BatchSize,
+			Total:                 exec.Total,
+			InputCount:            exec.InputCount,
+			ResultsPassed:         exec.ResultsPassed,
+			ResultsFailed:         exec.ResultsFailed,
+			ResultsSplit:          exec.ResultsSplit,
+			ResultsBlocked:        exec.ResultsBlocked,
+			ResultsReclassify:     exec.ResultsReclassify,
+			ResultsErrors:         exec.ResultsErrors,
+			ResultsRetried:        exec.ResultsRetried,
+			ResultsRetrySuccesses: exec.ResultsRetrySuccesses,
+			ReportURI:             exec.ReportURI,
+			ReportFilePath:        exec.ReportFilePath,
+			ReportBlobId:          exec.ReportBlobID,
+			ReportStage:           exec.ReportStage,
+			ReportValidationState: exec.ReportValidationState,
 		}
 		if err := db.CreateOrUpdate(row); err != nil {
 			return err

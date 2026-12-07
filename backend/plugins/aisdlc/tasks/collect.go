@@ -244,18 +244,19 @@ func LoadGitlabConnection(db dal.Dal, id uint64) (*GitlabConnLookup, errors.Erro
 
 func saveCheckpoint(db dal.Dal, connectionID uint64, projectPath, commit, branch string, counts downloadCounts, failures []string, state *incrementalState) errors.Error {
 	row := &models.AisdlcCheckpoint{
-		NoPKModel:        scopeStamp(connectionID, projectPath),
-		Id:               checkpointID(connectionID, projectPath),
-		ConnectionId:     connectionID,
-		ProjectPath:      projectPath,
-		ExaminedRevision: commit,
-		Branch:           branch,
-		FileCount:        counts.files,
-		DownloadFailures: counts.failed,
-		SummaryFiles:     counts.summaries,
-		SummaryFailures:  counts.failedSummaries,
-		ErrorMessage:     checkpointDiagnostics(failures),
-		CollectedAt:      time.Now().UTC(),
+		NoPKModel:           scopeStamp(connectionID, projectPath),
+		Id:                  checkpointID(connectionID, projectPath),
+		ConnectionId:        connectionID,
+		ProjectPath:         projectPath,
+		ExaminedRevision:    commit,
+		Branch:              branch,
+		FileCount:           counts.files,
+		DownloadFailures:    counts.failed,
+		SummaryFiles:        counts.summaries,
+		SummaryFailures:     counts.failedSummaries,
+		ResultParseFailures: 0,
+		ErrorMessage:        checkpointDiagnostics(failures),
+		CollectedAt:         time.Now().UTC(),
 	}
 	if state != nil {
 		row.CollectionMode = models.CollectionModeIncremental

@@ -76,16 +76,17 @@ func Parse(cfg Config, files []File) DraftSet {
 	// Raw files retain every blob revision for a path. Choose the current
 	// run-YAML revision independently of the DB's unspecified row order.
 	// A newer unreadable revision must not resurrect older run membership.
-	currentEpicRuns := map[string]File{}
-	if cfg.Parser == ParserEpic {
+	currentRunFiles := map[string]File{}
+	if cfg.Parser == ParserEpic || cfg.Parser == ParserAutofix {
 		for _, file := range files {
-			if !Matches(cfg.Parser, file.Path) || epicPath(file.Path) != "run" {
+			if !Matches(cfg.Parser, file.Path) ||
+				(cfg.Parser == ParserEpic && epicPath(file.Path) != "run") {
 				continue
 			}
-			previous, exists := currentEpicRuns[file.Path]
+			previous, exists := currentRunFiles[file.Path]
 			if !exists || file.CollectedAt.After(previous.CollectedAt) ||
 				(file.CollectedAt.Equal(previous.CollectedAt) && file.BlobID > previous.BlobID) {
-				currentEpicRuns[file.Path] = file
+				currentRunFiles[file.Path] = file
 			}
 		}
 	}
@@ -106,11 +107,18 @@ func Parse(cfg Config, files []File) DraftSet {
 			}
 		case ParserEpic:
 			result, err = parseEpicArtifact(cfg, file)
+		case ParserAutofix:
+			result, err = parseAutofixRun(cfg, file)
 		default:
 			err = fmt.Errorf("unknown parser %q", cfg.Parser)
 		}
 		if err != nil {
 			set.FileErrors = append(set.FileErrors, file.Path+": "+err.Error())
+			if cfg.Parser == ParserAutofix && currentRunFiles[file.Path].BlobID == file.BlobID {
+				exec := invalidAutofixExecution(cfg, file)
+				execs[exec.ID] = exec
+				set.CurrentFileErrors = append(set.CurrentFileErrors, File{Path: file.Path, CommitSHA: file.CommitSHA})
+			}
 			continue
 		}
 		set.Observations = append(set.Observations, result.observations...)
@@ -120,10 +128,11 @@ func Parse(cfg Config, files []File) DraftSet {
 		if result.execution != nil {
 			// Run metadata, like membership, comes from the current YAML. Older
 			// per-item observations are still retained as source history.
-			if cfg.Parser != ParserEpic || currentEpicRuns[file.Path].BlobID == file.BlobID {
+			if cfg.Parser != ParserEpic && cfg.Parser != ParserAutofix ||
+				currentRunFiles[file.Path].BlobID == file.BlobID {
 				execs[result.execution.ID] = *result.execution
 			}
-			if cfg.Parser == ParserEpic && currentEpicRuns[file.Path].BlobID == file.BlobID {
+			if cfg.Parser == ParserEpic && currentRunFiles[file.Path].BlobID == file.BlobID {
 				byStrategy := map[string]string{}
 				for _, obs := range result.observations {
 					byStrategy[obs.WorkItemID] = result.execution.ID

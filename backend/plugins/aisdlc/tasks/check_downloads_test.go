@@ -25,6 +25,7 @@ import (
 	mockdal "github.com/apache/devlake/mocks/core/dal"
 	mockplugin "github.com/apache/devlake/mocks/core/plugin"
 	"github.com/apache/devlake/plugins/aisdlc/models"
+	"github.com/apache/devlake/plugins/aisdlc/tasks/parse"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
@@ -83,12 +84,14 @@ func TestCheckpointDiagnosticsBounded(t *testing.T) {
 
 func TestCheckDownloadsAdvancesOnlyAfterCleanIncrementalRun(t *testing.T) {
 	for _, tt := range []struct {
-		name        string
-		failures    int
-		wantUpdates int
+		name          string
+		failures      int
+		parseFailures int
+		wantUpdates   int
 	}{
-		{"successful", 0, 1},
-		{"partial download failure", 1, 0},
+		{"successful", 0, 0, 1},
+		{"partial download failure", 1, 0, 0},
+		{"unreadable current report", 0, 1, 0},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			db, ctx, task := mockdal.NewDal(t), mockplugin.NewSubTaskContext(t), mockplugin.NewTaskContext(t)
@@ -101,11 +104,12 @@ func TestCheckDownloadsAdvancesOnlyAfterCleanIncrementalRun(t *testing.T) {
 			ctx.On("GetDal").Return(db)
 			db.On("First", mock.AnythingOfType("*models.AisdlcCheckpoint"), mock.Anything).Run(func(args mock.Arguments) {
 				*args[0].(*models.AisdlcCheckpoint) = models.AisdlcCheckpoint{
-					CollectionMode:   "incremental",
-					FileCount:        2,
-					DownloadFailures: tt.failures,
-					RunWatermark:     "20261118-143311",
-					PendingRun:       "20261120-143311",
+					CollectionMode:      "incremental",
+					FileCount:           2,
+					DownloadFailures:    tt.failures,
+					ResultParseFailures: tt.parseFailures,
+					RunWatermark:        "20261118-143311",
+					PendingRun:          "20261120-143311",
 				}
 			}).Return(nil)
 			if tt.wantUpdates > 0 {
@@ -114,6 +118,43 @@ func TestCheckDownloadsAdvancesOnlyAfterCleanIncrementalRun(t *testing.T) {
 				})).Return(nil).Once()
 			}
 			require.Nil(t, CheckDownloads(ctx))
+		})
+	}
+}
+
+func TestRecordAutofixParseFailuresForSelectedRunsOnly(t *testing.T) {
+	for _, tt := range []struct {
+		name      string
+		failures  []parse.File
+		watermark string
+		pending   string
+		want      int
+	}{
+		{"selected current", []parse.File{
+			{Path: "20261120-143311/auto-fix-runs/20261120-143311.yaml", CommitSHA: "head"},
+			{Path: "20261117-143311/auto-fix-runs/20261117-143311.yaml", CommitSHA: "head"},
+			{Path: "20261120-143311/auto-fix-runs/20261120-143311.yaml", CommitSHA: "old"},
+		}, "20261118-143311", "20261120-143311", 1},
+		{"only historical bad revisions", []parse.File{
+			{Path: "20261120-143311/auto-fix-runs/20261120-143311.yaml", CommitSHA: "old"},
+		}, "20261118-143311", "20261120-143311", 0},
+		{"first selected run", []parse.File{
+			{Path: "20261120-143311/auto-fix-runs/20261120-143311.yaml", CommitSHA: "head"},
+			{Path: "20261118-143311/auto-fix-runs/20261118-143311.yaml", CommitSHA: "head"},
+		}, "", "20261120-143311", 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			db := mockdal.NewDal(t)
+			db.On("First", mock.AnythingOfType("*models.AisdlcCheckpoint"), mock.Anything).Run(func(args mock.Arguments) {
+				*args[0].(*models.AisdlcCheckpoint) = models.AisdlcCheckpoint{
+					ExaminedRevision: "head", RunWatermark: tt.watermark,
+					PendingRun: tt.pending,
+				}
+			}).Return(nil)
+			db.On("Update", mock.MatchedBy(func(row *models.AisdlcCheckpoint) bool {
+				return row.ResultParseFailures == tt.want
+			})).Return(nil).Once()
+			require.Nil(t, recordAutofixParseFailures(db, 1, "group/autofix", tt.failures))
 		})
 	}
 }

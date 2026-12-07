@@ -54,20 +54,34 @@ type WorkItem struct {
 
 // Execution is a batch the source file identified.
 type Execution struct {
-	ID               string
-	SourceID         string
-	StationID        string
-	SourceRunID      string
-	RunIDType        string
-	PipelineIDStatus string
-	BatchPath        string
-	StartedAtRaw     string
-	CompletedAtRaw   string
-	StartedAt        *time.Time
-	CompletedAt      *time.Time
-	DurationMs       *int64
-	BatchSize        *int
-	Total            *int
+	ID                    string
+	SourceID              string
+	StationID             string
+	SourceRunID           string
+	RunIDType             string
+	PipelineIDStatus      string
+	BatchPath             string
+	StartedAtRaw          string
+	CompletedAtRaw        string
+	StartedAt             *time.Time
+	CompletedAt           *time.Time
+	DurationMs            *int64
+	BatchSize             *int
+	Total                 *int
+	InputCount            *int
+	ResultsPassed         *int
+	ResultsFailed         *int
+	ResultsSplit          *int
+	ResultsBlocked        *int
+	ResultsReclassify     *int
+	ResultsErrors         *int
+	ResultsRetried        *int
+	ResultsRetrySuccesses *int
+	ReportURI             string
+	ReportFilePath        string
+	ReportBlobID          string
+	ReportStage           string
+	ReportValidationState string
 }
 
 // Evidence points at the blob entry behind a claim.
@@ -131,4 +145,7 @@ type DraftSet struct {
 	WorkItems    []WorkItem
 	Executions   []Execution
 	FileErrors   []string
+	// CurrentFileErrors identifies unreadable latest Autofixer revisions.
+	// The checkpoint only retries failures in selected incremental runs.
+	CurrentFileErrors []File
 }

@@ -86,6 +86,16 @@ func epicPath(filePath string) string {
 	return ""
 }
 
+// The repository also contains initiative reports and issue snapshots. Only
+// timestamped RFE run reports are result artifacts for this parser.
+func isAutofixRun(pathValue string) bool {
+	dir := path.Dir(pathValue)
+	run := path.Base(path.Dir(dir))
+	return strings.HasSuffix(dir, "/auto-fix-runs") &&
+		!hasSegment(pathValue, "initiative-rhaistrat") &&
+		folderPattern.MatchString(run) && path.Base(pathValue) == run+".yaml"
+}
+
 // Matches reports whether this parser owns the path.
 func Matches(parser, path string) bool {
 	if path == "" || skippedPath(path) {
@@ -98,6 +108,8 @@ func Matches(parser, path string) bool {
 		return isPipelineData(path) || isStratTask(path)
 	case ParserEpic:
 		return epicPath(path) != ""
+	case ParserAutofix:
+		return isAutofixRun(path)
 	default:
 		return false
 	}
