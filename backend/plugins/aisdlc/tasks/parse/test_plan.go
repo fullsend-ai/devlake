@@ -24,7 +24,6 @@ import (
 	"path"
 	"regexp"
 	"strings"
-
 )
 
 type testPlanFrontMatter struct {
@@ -37,13 +36,13 @@ type testPlanFrontMatter struct {
 }
 
 var testPlanRunKey = regexp.MustCompile(`(?:^|-)([A-Z][A-Z0-9]+-\d+)$`)
-var testPlanFolder = regexp.MustCompile(`^[0-9]{8}-[0-9]{6}-[A-Z][A-Z0-9]+-[0-9]+$`)
+var testPlanFolder = regexp.MustCompile(`^\d{8}-\d{6}-[A-Z][A-Z0-9]+-\d+$`)
 
 // Both artifacts identify the same Strategy, but neither supplies an attempt
 // identifier. Their common run directory identifies only the producer batch.
 func parseTestPlanArtifact(cfg Config, file File) (built, error) {
 	var doc testPlanFrontMatter
-	if err := epicFrontMatter(file.Body, &doc); err != nil {
+	if err := parseYAMLFrontMatter(file.Body, &doc); err != nil {
 		return built{}, fmt.Errorf("test plan: %w", err)
 	}
 	if !jiraKeyPattern.MatchString(doc.SourceKey) {

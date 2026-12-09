@@ -67,7 +67,7 @@ func isStratTask(path string) bool {
 	return strings.Contains(path, "/strat-tasks/") && strings.HasSuffix(path, ".md")
 }
 
-func testPlanPath(filePath string) bool {
+func isTestPlanPath(filePath string) bool {
 	name := path.Base(filePath)
 	if name != "TestPlan.md" && name != "TestPlanReview.md" {
 		return false
@@ -121,7 +121,7 @@ func Matches(parser, path string) bool {
 	case ParserAutofix:
 		return isAutofixRun(path)
 	case ParserTestPlan:
-		return testPlanPath(path)
+		return isTestPlanPath(path)
 	default:
 		return false
 	}

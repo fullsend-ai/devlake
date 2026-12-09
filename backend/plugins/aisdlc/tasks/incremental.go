@@ -36,7 +36,7 @@ const (
 	testPlanRunLayout     = "timestamp-strategy"
 )
 
-var testPlanRunName = regexp.MustCompile(`^([0-9]{8}-[0-9]{6})-[A-Z][A-Z0-9]+-[0-9]+$`)
+var testPlanRunName = regexp.MustCompile(`^(\d{8}-\d{6})-[A-Z][A-Z0-9]+-\d+$`)
 
 // runLayoutError reports a repository layout that incremental collection cannot
 // order. It is a configuration problem, not a transport failure.
@@ -110,7 +110,9 @@ func compareRuns(a, b string) (int, error) {
 	}
 	aStyle, bStyle := runStyle(a), runStyle(b)
 	if aStyle != bStyle {
-		return 0, newRunLayoutError("incremental AISDLC collection cannot order mixed run folder styles (%s, %s)", a, b)
+		if !isCompactTimestampStyle(aStyle) || !isCompactTimestampStyle(bStyle) {
+			return 0, newRunLayoutError("incremental AISDLC collection cannot order mixed run folder styles (%s, %s)", a, b)
+		}
 	}
 	if aStyle == jobRunPrefix {
 		aID, _ := strconv.ParseUint(strings.TrimPrefix(a, jobRunPrefix), 10, 64)
@@ -124,6 +126,12 @@ func compareRuns(a, b string) (int, error) {
 		return 0, nil
 	}
 	return strings.Compare(a, b), nil
+}
+
+// Compact timestamps and timestamp-Strategy folders sort chronologically by
+// their common prefix. The full folder name breaks ties and remains the watermark.
+func isCompactTimestampStyle(style string) bool {
+	return style == runTimestampLayout || style == testPlanRunLayout
 }
 
 func validDigits(s string) bool {

@@ -97,6 +97,31 @@ func TestSelectIncrementalTestPlanRuns(t *testing.T) {
 	require.Equal(t, entries, next)
 }
 
+func TestSelectIncrementalTestPlanMixedCompactRuns(t *testing.T) {
+	entries := []parse.TreeEntry{
+		{Path: "RHAISTRAT/20260519-110300/legacy/TestPlanReview.md"},
+		{Path: "RHAISTRAT/20261206-170900-RHAISTRAT-3142/feature/TestPlanReview.md"},
+		{Path: "RHAISTRAT/20261206-170900/legacy/TestPlan.md"},
+		{Path: "RHAISTRAT/20261206-170900-RHAISTRAT-3142/telemetry/usage.json"},
+	}
+	seed, latest, err := selectIncrementalRuns(entries, "")
+	require.NoError(t, err)
+	require.Equal(t, "20261206-170900-RHAISTRAT-3142", latest)
+	require.Equal(t, []parse.TreeEntry{entries[1], entries[3]}, seed)
+
+	next, latest, err := selectIncrementalRuns(entries, "20260519-110300")
+	require.NoError(t, err)
+	require.Equal(t, entries, next)
+	require.Equal(t, "20261206-170900-RHAISTRAT-3142", latest)
+
+	next, _, err = selectIncrementalRuns(entries, "20261206-170900")
+	require.NoError(t, err)
+	require.Equal(t, entries[1:], next)
+	next, _, err = selectIncrementalRuns(entries, "20261206-170900-RHAISTRAT-3142")
+	require.NoError(t, err)
+	require.Equal(t, []parse.TreeEntry{entries[1], entries[3]}, next)
+}
+
 func TestSelectIncrementalGitLabJobRuns(t *testing.T) {
 	entries := []parse.TreeEntry{
 		{Path: "RHAISTRAT/run-gitlab-job-9/pipeline-data.json"},

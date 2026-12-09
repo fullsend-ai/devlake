@@ -99,16 +99,18 @@ Run folders must use a valid timestamp, as in `RHAIRFE/20261130-041109`
 or `epic/2026-11-26T21-08-19Z` (Epic Decomposer), or a numeric GitLab job ID,
 as in `RHAISTRAT/run-gitlab-job-18443744771`. Test Plan runs use a
 timestamp plus Strategy key, e.g. `RHAISTRAT/20261206-170900-RHAISTRAT-3142`.
-Each timestamp
-style is ordered by its names; GitLab job folders by numeric job ID.
+Compact timestamp and timestamp-Strategy folders are ordered together by
+timestamp and then full folder name; the full folder name is retained as the
+checkpoint. Epic UTC timestamp folders are a separate style. GitLab job
+folders are ordered by numeric job ID.
 By default, mixed naming styles in one scope fail with a configuration error
 rather than silently skipping runs. Set `runStyle: "job"` to collect only
 `run-gitlab-job-<number>` folders under a stable parent such as `RHAISTRAT`,
 even when older timestamp folders remain alongside them. Set
 `runStyle: "timestamp"` to ignore job folders instead. The two timestamp
 formats still cannot be ordered against each other; select a parent containing
-only one timestamp format (plain timestamps and timestamp-Strategy runs are
-separate styles). Run-style selection has no effect in Full tree mode.
+only compact timestamps (with or without Strategy suffix) or only Epic UTC
+timestamps. Run-style selection has no effect in Full tree mode.
 All selected artifacts
 must live under supported run folders. Configure `pathPrefix` as the stable
 parent of the runs for this station (for example `epic` or `RHAISTRAT`),
