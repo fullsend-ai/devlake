@@ -109,6 +109,8 @@ func Parse(cfg Config, files []File) DraftSet {
 			result, err = parseEpicArtifact(cfg, file)
 		case ParserAutofix:
 			result, err = parseAutofixRun(cfg, file)
+		case ParserTestPlan:
+			result, err = parseTestPlanArtifact(cfg, file)
 		default:
 			err = fmt.Errorf("unknown parser %q", cfg.Parser)
 		}

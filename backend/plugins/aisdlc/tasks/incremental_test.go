@@ -20,6 +20,7 @@ package tasks
 import (
 	"testing"
 
+	"github.com/apache/devlake/plugins/aisdlc/models"
 	"github.com/apache/devlake/plugins/aisdlc/tasks/parse"
 	"github.com/stretchr/testify/require"
 )
@@ -75,6 +76,25 @@ func TestSelectIncrementalEpicUTCRuns(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, entries[1:], next)
 	require.Equal(t, "2026-11-27T01-02-03Z", latest)
+}
+
+func TestSelectIncrementalTestPlanRuns(t *testing.T) {
+	entries := []parse.TreeEntry{
+		{Path: "RHAISTRAT/20261206-170900-RHAISTRAT-3142/feature/TestPlanReview.md"},
+		{Path: "RHAISTRAT/20261207-200921-RHAISTRAT-3108/telemetry/usage.json"},
+		{Path: "RHAISTRAT/20261207-200921-RHAISTRAT-3108/feature/TestPlan.md"},
+	}
+	seed, latest, err := selectIncrementalRuns(entries, "")
+	require.NoError(t, err)
+	require.Equal(t, "20261207-200921-RHAISTRAT-3108", latest)
+	require.Equal(t, entries[1:], seed)
+	require.Equal(t, testPlanRunLayout, runStyle(latest))
+	require.True(t, selectedRunStyle(latest, models.RunStyleTimestamp))
+	require.False(t, selectedRunStyle(latest, models.RunStyleJob))
+	require.Empty(t, runID("RHAISTRAT/20261306-170900-RHAISTRAT-3142/feature/TestPlan.md"))
+	next, _, err := selectIncrementalRuns(entries, "20261206-170900-RHAISTRAT-3142")
+	require.NoError(t, err)
+	require.Equal(t, entries, next)
 }
 
 func TestSelectIncrementalGitLabJobRuns(t *testing.T) {

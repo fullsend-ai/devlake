@@ -20,6 +20,7 @@ package tasks
 import (
 	stderrors "errors"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -32,7 +33,10 @@ const (
 	runTimestampLayout    = "20060102-150405"
 	runUTCTimestampLayout = "2006-01-02T15-04-05Z"
 	jobRunPrefix          = "run-gitlab-job-"
+	testPlanRunLayout     = "timestamp-strategy"
 )
+
+var testPlanRunName = regexp.MustCompile(`^([0-9]{8}-[0-9]{6})-[A-Z][A-Z0-9]+-[0-9]+$`)
 
 // runLayoutError reports a repository layout that incremental collection cannot
 // order. It is a configuration problem, not a transport failure.
@@ -71,6 +75,11 @@ func runStyle(run string) string {
 			return runUTCTimestampLayout
 		}
 	}
+	if match := testPlanRunName.FindStringSubmatch(run); match != nil {
+		if _, err := time.Parse(runTimestampLayout, match[1]); err == nil {
+			return testPlanRunLayout
+		}
+	}
 	if strings.HasPrefix(run, jobRunPrefix) {
 		number := strings.TrimPrefix(run, jobRunPrefix)
 		if number != "" && validDigits(number) {
@@ -89,7 +98,7 @@ func selectedRunStyle(run, selection string) bool {
 	case models.RunStyleJob:
 		return runStyle(run) == jobRunPrefix
 	case models.RunStyleTimestamp:
-		return runStyle(run) == runTimestampLayout || runStyle(run) == runUTCTimestampLayout
+		return runStyle(run) == runTimestampLayout || runStyle(run) == runUTCTimestampLayout || runStyle(run) == testPlanRunLayout
 	default:
 		return true
 	}
@@ -134,7 +143,7 @@ func selectIncrementalRuns(entries []parse.TreeEntry, watermark string) ([]parse
 	for _, entry := range entries {
 		run := runID(entry.Path)
 		if run == "" {
-			return nil, "", newRunLayoutError("incremental AISDLC collection requires YYYYMMDD-HHMMSS, YYYY-MM-DDTHH-MM-SSZ, or run-gitlab-job-<number> folders: %s", entry.Path)
+			return nil, "", newRunLayoutError("incremental AISDLC collection requires YYYYMMDD-HHMMSS, YYYYMMDD-HHMMSS-Strategy, YYYY-MM-DDTHH-MM-SSZ, or run-gitlab-job-<number> folders: %s", entry.Path)
 		}
 		if latest == "" {
 			latest = run
