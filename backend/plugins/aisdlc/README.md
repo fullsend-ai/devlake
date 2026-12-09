@@ -13,14 +13,15 @@ record and optionally links work-item references to issues already in DevLake.
 | Strategy pipeline (`strat_pipeline`) | `pipeline-data.json` | One processing result per Strategy: reported status/recommendation, scores, source RFE links, batch execution |
 | Strategy fallback | `strat-tasks/*.md` when the batch has no `pipeline-data.json` | Front-matter identifiers, status, title, source RFE links; no inferred execution |
 | Epic Decomposer (`epic_decomposer`) | `<run>/epic-tasks/*-E*.md` (not `*-ai-signals.md`), `<run>/epic-tasks/*-decomposition.md`, `<run>/epic-reviews/*-decomp-review.md`, `<run>/decompose-runs/*.yaml` | Generated Epic → parent Strategy and optional Jira issue, decomposition count/completion, review score/pass/recommendation, batch timing and per-Strategy reported result/count |
+| Test Plan (`test_plan`) | `RHAISTRAT/<timestamp>-<Strategy>/<feature>/TestPlanReview.md` and `TestPlan.md` (also legacy timestamp-only runs) | Review assessment (source key, score, pass, verdict), generated plan link, shared Strategy and run identity |
 | Usage summaries (`usageMode: summary`) | `<run-directory>/telemetry/usage.json` | Run-level and per-model cost/tokens, activity counts, producer CI identity, timestamps, raw-artifact manifest |
 
 Usage supports the common `agentic-telemetry/v1` contract produced by RFE
-Autofixer, Epic Decomposer, and Strategy pipelines using Claude or Fullsend.
+Autofixer, Epic Decomposer, Strategy pipelines, and Test Plan generation using Claude or Fullsend.
 Usage can be collected alongside a result parser or on its own.
 
 Epic AI-signal rationale files, Epic HTML reports, Autofixer issue snapshots and initiative reports,
-Test Plan results, other reviews, originals, `scores.csv`, and `summary.json`
+other reviews, originals, `scores.csv`, and `summary.json`
 do not currently have result parsers here.
 Compressed raw telemetry is referenced by its manifest but is not downloaded.
 The plugin does not receive live OTLP or download GitHub Actions artifacts.
@@ -69,7 +70,7 @@ start at the newest run folder instead (see below).
    - **Station**: your reporting category, such as `rfe-creator`,
      `epic-decomposer`, or `strategy-creator`. It is explicitly configured,
      never inferred from a repository name.
-   - **Parser**: RFE assessment, RFE Auto-Revision, Strategy pipeline, Epic Decomposer, or **Usage summaries only**.
+    - **Parser**: RFE assessment, RFE Auto-Revision, Strategy pipeline, Epic Decomposer, Test Plan, or **Usage summaries only**.
    - **Usage telemetry**: **Usage summaries** to enable collection.
    - **Branch**: empty uses the repository's default branch.
    - **Path prefix**: optional directory or exact artifact path.
@@ -96,15 +97,20 @@ do not advance the watermark, so later syncs retry all pending runs.
 
 Run folders must use a valid timestamp, as in `RHAIRFE/20261130-041109`
 or `epic/2026-11-26T21-08-19Z` (Epic Decomposer), or a numeric GitLab job ID,
-as in `RHAISTRAT/run-gitlab-job-18443744771`. Each timestamp
-style is ordered by its names; GitLab job folders by numeric job ID.
+as in `RHAISTRAT/run-gitlab-job-18443744771`. Test Plan runs use a
+timestamp plus Strategy key, e.g. `RHAISTRAT/20261206-170900-RHAISTRAT-3142`.
+Compact timestamp and timestamp-Strategy folders are ordered together by
+timestamp and then full folder name; the full folder name is retained as the
+checkpoint. Epic UTC timestamp folders are a separate style. GitLab job
+folders are ordered by numeric job ID.
 By default, mixed naming styles in one scope fail with a configuration error
 rather than silently skipping runs. Set `runStyle: "job"` to collect only
 `run-gitlab-job-<number>` folders under a stable parent such as `RHAISTRAT`,
 even when older timestamp folders remain alongside them. Set
 `runStyle: "timestamp"` to ignore job folders instead. The two timestamp
 formats still cannot be ordered against each other; select a parent containing
-only one timestamp format. Run-style selection has no effect in Full tree mode.
+only compact timestamps (with or without Strategy suffix) or only Epic UTC
+timestamps. Run-style selection has no effect in Full tree mode.
 All selected artifacts
 must live under supported run folders. Configure `pathPrefix` as the stable
 parent of the runs for this station (for example `epic` or `RHAISTRAT`),
@@ -138,6 +144,7 @@ Repository paths below share `redhat/rhel-ai/agentic-ci/`.
 | `rfe-autofixer-results` | `rfe_autofixer` | `summary` (optional) | empty for RFE runs at repository root |
 | `epic-decomposer-results` | `epic_decomposer` | `summary` (optional) | empty for runs at repository root; `epic` if runs are under `epic/` |
 | `strat-pipeline-data` | `strat_pipeline` | `summary` | `RHAISTRAT` (set `runStyle: "job"` if timestamp folders remain) |
+| `test-plans-data` | `test_plan` | `summary` | `RHAISTRAT` |
 
 Use the directories actually published by each producer; prefixes are not
 hardcoded. RFE and Initiative runs can share a repository. A scope has one
@@ -191,6 +198,24 @@ and `usageMode: "off"` (or `"summary"` to collect both kinds). When old timestam
 folders share `RHAISTRAT` with new job folders, set `runStyle: "job"`. The first
 incremental sync selects the newest run under that parent; later syncs select
 the saved run and newer siblings.
+
+For Test Plan results, set `parser: "test_plan"`, `usageMode: "summary"`,
+and `pathPrefix: "RHAISTRAT"` on the `test-plans-data` scope (for incremental
+collection, set `runStyle: "timestamp"` if job folders coexist). Review and
+plan observations share the same `execution_id` and Strategy work item, with
+distinct `file_path`, `blob_id`, and revision-pinned evidence URI. The review
+stores `score` in `assessment_total`, `verdict` in `raw_verdict`, and the
+boolean `pass` in `extensions`; the source does not declare a score scale.
+The plan's `extensions.plan_uri` and evidence URI link to the generated plan.
+The execution's `batch_path` is the common run directory and `source_run_id`
+is its folder name. Telemetry lives in `usage_reports` / `usage_runs` rather
+than being copied to the execution: join a current, non-conflicted usage report
+on `usage_reports.file_path = executions.batch_path || '/telemetry/usage.json'`
+and the same `connection_id` / `source_id` / `project_path`, through
+`usage_runs.report_id`; when telemetry supplies a `source_run_id`, require it
+to match `executions.source_run_id` as well. CI pipeline/job, started/finished times and usage
+are reported by telemetry, not inferred from the run folder. Missing plans,
+reviews or usage remain unlinked rather than synthesizing results.
 
 Register/associate the scope with
 `PUT /plugins/aisdlc/connections/<aisdlc-connection-id>/scopes`.

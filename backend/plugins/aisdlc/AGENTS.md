@@ -1,6 +1,6 @@
 # aisdlc Plugin — Agent Context
 
-Data-source plugin that collects AISDLC station artifacts from GitLab repositories and stores shared observations. Result parsers cover RFE Creator (`rfe-assess-data`), RFE Autofixer (`rfe-autofixer-results`), Strategy Creator (`strat-pipeline-data`), and Epic Decomposer (`epic-decomposer-results`).
+Data-source plugin that collects AISDLC station artifacts from GitLab repositories and stores shared observations. Result parsers cover RFE Creator (`rfe-assess-data`), RFE Autofixer (`rfe-autofixer-results`), Strategy Creator (`strat-pipeline-data`), Epic Decomposer (`epic-decomposer-results`), and Test Plans (`test-plans-data`).
 
 See [README.md](README.md) for supported data, UI/API configuration, error handling,
 storage, and queries. `agentic-telemetry/v1` usage summaries are supported across
@@ -31,13 +31,13 @@ Results repositories keep timestamped or job-named batch directories on the bran
 
 `RHAIRFE/current` and `RHAISTRAT/current` are symlinks to the latest batch. Skip any path segment named `current` or `latest` so the batch is stored once, under its timestamp directory.
 
-Opt-in `collectionMode: incremental` seeds from the newest selected `YYYYMMDD-HHMMSS`, `YYYY-MM-DDTHH-MM-SSZ` (Epic Decomposer), or `run-gitlab-job-<number>` run folder (the latter compares numeric GitLab job IDs). Mixed formats in one scope are rejected by default; `runStyle: job` ignores timestamp folders and `runStyle: timestamp` ignores job folders before ordering. Different timestamp formats still cannot be ordered together. Changing the run style re-seeds the checkpoint. The checkpoint watermark advances in `checkDownloads` only after extraction succeeds and no selected downloads failed. It lists parent directories at the branch tip without descending into historical run folders; it never walks commit history. Backdated/older-ID runs require a full-tree backfill.
+Opt-in `collectionMode: incremental` seeds from the newest selected `YYYYMMDD-HHMMSS`, `YYYYMMDD-HHMMSS-<Strategy key>` (Test Plans), `YYYY-MM-DDTHH-MM-SSZ` (Epic Decomposer), or `run-gitlab-job-<number>` run folder (the latter compares numeric GitLab job IDs). Compact timestamps with and without Strategy keys are ordered together by timestamp then full folder name; the full name is the watermark. Other mixed formats in one scope are rejected by default; `runStyle: job` ignores timestamp folders and `runStyle: timestamp` ignores job folders before ordering. Epic UTC timestamps still cannot be ordered against compact timestamps. Changing the run style re-seeds the checkpoint. The checkpoint watermark advances in `checkDownloads` only after extraction succeeds and no selected downloads failed. It lists parent directories at the branch tip without descending into historical run folders; it never walks commit history. Backdated/older-ID runs require a full-tree backfill.
 
 Observation identity is `source_id + blob sha + path + field selector + observation_kind`. A later commit that does not change the blob updates `collected_at` and does not add a row. `collected_at` is the time `collectFiles` last saw the blob in the tree. Extraction copies that time, so a raw file that has left the tree keeps its previous stamp.
 
 ## Field mapping
 
-Configured on the scope, never inferred from the repo name: `tenant_id`, `source_id`, `station_id`, `parser` (`rfe_assess`, `rfe_autofixer`, `strat_pipeline`, or `epic_decomposer`).
+Configured on the scope, never inferred from the repo name: `tenant_id`, `source_id`, `station_id`, `parser` (`rfe_assess`, `rfe_autofixer`, `strat_pipeline`, `epic_decomposer`, or `test_plan`).
 
 `usageMode: "summary"` adds `<run>/telemetry/usage.json` independently of the
 result parser. An empty parser is allowed only with summary ingestion enabled.
@@ -63,6 +63,8 @@ Batches with no `pipeline-data.json` use `strat-tasks/*.md` front matter. Those 
 `epic_decomposer` selects Epic tasks (`epic-tasks/*-E*.md`, excluding `*-ai-signals.md`), decomposition summaries, decomposition reviews, and `decompose-runs/*.yaml` under run folders. Only YAML front matter is interpreted in Markdown files; prose stays in the raw file and GitLab evidence link. A generated Epic stays a station work item, linked as an output to a separate Jira work item if its Jira key is present. The parent Strategy is an input link. The YAML supplies an execution and per-Strategy processing results; started/completed times apply to the batch, not to each Strategy. The review score is not assigned a scale from the Markdown body.
 The execution stores source run timestamps, normalized times, duration, batch size, and total even when `results: []` produces no Strategy observations. The execution timing columns are introduced by `20261204000001_add_execution_timing.go`; do not invent a Strategy to preserve empty-batch metadata.
 Retain observations from all run-YAML blob revisions, but use only the latest `collected_at` revision per run-YAML path to associate Epic, decomposition, and review observations with that execution. Break equal-timestamp ties by blob ID; an unreadable latest revision must not restore older membership. Raw-row query order is not authoritative.
+
+`test_plan` selects only `<run>/<feature>/TestPlanReview.md` and `TestPlan.md` in timestamp-Strategy runs (one older timestamp-only run also exists). Front matter `source_key` identifies the Strategy (reject a disagreement when the run folder names a Strategy); review score, pass and verdict are stored on an assessment (pass in extensions), and the plan URI is stored on a separate processing observation and evidence. Both observations share an execution identified by the run directory; usage selection is independent and its current report is joined by the exact `batch_path + "/telemetry/usage.json"` under the same source/project/connection. Do not attribute the usage report's CI timing to a single feature or attempt.
 
 Other `summary.json`, originals, HTML reports, and raw `claude-otel.jsonl.gz` are not collected.
 

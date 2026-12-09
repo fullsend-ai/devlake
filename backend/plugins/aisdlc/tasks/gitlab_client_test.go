@@ -289,6 +289,51 @@ func TestListIncrementalEpicArtifactsAtRepositoryRoot(t *testing.T) {
 	}
 }
 
+func TestListIncrementalTestPlanWithLegacyTimestampRun(t *testing.T) {
+	var traversed []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		dir := r.URL.Query().Get("path")
+		traversed = append(traversed, dir)
+		switch dir {
+		case "RHAISTRAT":
+			_, _ = w.Write([]byte(`[
+				{"path":"RHAISTRAT/20260519-110300","type":"tree"},
+				{"path":"RHAISTRAT/20261206-170900-RHAISTRAT-3142","type":"tree"}
+			]`))
+		case "RHAISTRAT/20260519-110300":
+			_, _ = w.Write([]byte(`[
+				{"path":"RHAISTRAT/20260519-110300/legacy/TestPlanReview.md","id":"legacy","type":"blob"}
+			]`))
+		case "RHAISTRAT/20261206-170900-RHAISTRAT-3142":
+			_, _ = w.Write([]byte(`[
+				{"path":"RHAISTRAT/20261206-170900-RHAISTRAT-3142/feature/TestPlanReview.md","id":"review","type":"blob"},
+				{"path":"RHAISTRAT/20261206-170900-RHAISTRAT-3142/feature/TestPlan.md","id":"plan","type":"blob"},
+				{"path":"RHAISTRAT/20261206-170900-RHAISTRAT-3142/telemetry/usage.json","id":"usage","type":"blob"}
+			]`))
+		default:
+			t.Errorf("unexpected directory: %s", dir)
+			_, _ = w.Write([]byte(`[]`))
+		}
+	}))
+	defer server.Close()
+	client := &GitlabClient{Base: server.URL, HTTP: server.Client(), Header: http.Header{}}
+
+	entries, latest, err := client.ListIncrementalBlobs(
+		context.Background(), "group/test-plans", "sha", "RHAISTRAT", parse.ParserTestPlan, true, "", "",
+	)
+	require.NoError(t, err)
+	require.Equal(t, "20261206-170900-RHAISTRAT-3142", latest)
+	require.Len(t, entries, 3)
+	require.NotContains(t, traversed, "RHAISTRAT/20260519-110300")
+
+	entries, latest, err = client.ListIncrementalBlobs(
+		context.Background(), "group/test-plans", "sha", "RHAISTRAT", parse.ParserTestPlan, true, "20260519-110300", "",
+	)
+	require.NoError(t, err)
+	require.Equal(t, "20261206-170900-RHAISTRAT-3142", latest)
+	require.Len(t, entries, 4)
+}
+
 func TestListIncrementalAutofixRetainsInitiativeUsage(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Query().Get("path") {
