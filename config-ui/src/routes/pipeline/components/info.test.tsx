@@ -26,6 +26,15 @@ import { IPipeline, IPipelineStatus } from '@/types';
 import { PipelineInfo } from './info';
 
 const state = vi.hoisted(() => ({ data: undefined as IPipeline | undefined, rerun: vi.fn() }));
+// operator() calls message.success. A real toast mounts Notification and
+// CSSMotion, which update after Vitest has deleted window.
+vi.mock('antd', async () => {
+  const actual = await vi.importActual<typeof import('antd')>('antd');
+  return {
+    ...actual,
+    message: { success: vi.fn(), error: vi.fn() },
+  };
+});
 vi.mock('@/hooks', () => ({ useAutoRefresh: () => ({ data: state.data }) }));
 vi.mock('@/api', () => ({ default: { pipeline: { rerun: state.rerun } } }));
 vi.mock('@/components', () => ({ Loading: () => <span>Loading</span> }));
