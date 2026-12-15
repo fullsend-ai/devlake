@@ -289,6 +289,65 @@ func TestListIncrementalEpicArtifactsAtRepositoryRoot(t *testing.T) {
 	}
 }
 
+func TestListIncrementalTestPlanWithLegacyTimestampRun(t *testing.T) {
+	var traversed []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		dir := r.URL.Query().Get("path")
+		traversed = append(traversed, dir)
+		switch dir {
+		case "RHAISTRAT":
+			_, _ = w.Write([]byte(`[
+				{"path":"RHAISTRAT/20260519-110300","type":"tree"},
+				{"path":"RHAISTRAT/20261206-170900-RHAISTRAT-999","type":"tree"},
+				{"path":"RHAISTRAT/20261206-170900-RHAISTRAT-1000","type":"tree"}
+			]`))
+		case "RHAISTRAT/20260519-110300":
+			_, _ = w.Write([]byte(`[
+				{"path":"RHAISTRAT/20260519-110300/legacy/TestPlanReview.md","id":"legacy","type":"blob"}
+			]`))
+		case "RHAISTRAT/20261206-170900-RHAISTRAT-999":
+			_, _ = w.Write([]byte(`[
+				{"path":"RHAISTRAT/20261206-170900-RHAISTRAT-999/feature/TestPlanReview.md","id":"review","type":"blob"},
+				{"path":"RHAISTRAT/20261206-170900-RHAISTRAT-999/feature/TestPlan.md","id":"plan","type":"blob"},
+				{"path":"RHAISTRAT/20261206-170900-RHAISTRAT-999/telemetry/usage.json","id":"usage","type":"blob"}
+			]`))
+		case "RHAISTRAT/20261206-170900-RHAISTRAT-1000":
+			_, _ = w.Write([]byte(`[
+				{"path":"RHAISTRAT/20261206-170900-RHAISTRAT-1000/feature/TestPlanReview.md","id":"same-second-review","type":"blob"}
+			]`))
+		default:
+			t.Errorf("unexpected directory: %s", dir)
+			_, _ = w.Write([]byte(`[]`))
+		}
+	}))
+	defer server.Close()
+	client := &GitlabClient{Base: server.URL, HTTP: server.Client(), Header: http.Header{}}
+
+	entries, latest, err := client.ListIncrementalBlobs(
+		context.Background(), "group/test-plans", "sha", "RHAISTRAT", parse.ParserTestPlan, true, "", "",
+	)
+	require.NoError(t, err)
+	require.Equal(t, "20261206-170900-RHAISTRAT-999", latest)
+	require.Len(t, entries, 4)
+	require.Equal(t, "same-second-review", entries[3].ID)
+	require.NotContains(t, traversed, "RHAISTRAT/20260519-110300")
+
+	replayed, replayCheckpoint, err := client.ListIncrementalBlobs(
+		context.Background(), "group/test-plans", "sha", "RHAISTRAT", parse.ParserTestPlan, true, latest, "",
+	)
+	require.NoError(t, err)
+	require.Equal(t, entries, replayed)
+	require.Equal(t, latest, replayCheckpoint)
+	require.NotContains(t, traversed, "RHAISTRAT/20260519-110300")
+
+	entries, latest, err = client.ListIncrementalBlobs(
+		context.Background(), "group/test-plans", "sha", "RHAISTRAT", parse.ParserTestPlan, true, "20260519-110300", "",
+	)
+	require.NoError(t, err)
+	require.Equal(t, "20261206-170900-RHAISTRAT-999", latest)
+	require.Len(t, entries, 5)
+}
+
 func TestListIncrementalAutofixRetainsInitiativeUsage(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Query().Get("path") {

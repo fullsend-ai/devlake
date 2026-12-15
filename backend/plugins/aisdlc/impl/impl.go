@@ -149,8 +149,8 @@ func validateScopeConfig(cfg *models.AisdlcScopeConfig) errors.Error {
 	if cfg.RunStyle != "" && cfg.RunStyle != models.RunStyleJob && cfg.RunStyle != models.RunStyleTimestamp {
 		return errors.BadInput.New("runStyle must be job or timestamp")
 	}
-	if cfg.Parser != parse.ParserRFE && cfg.Parser != parse.ParserStrat && cfg.Parser != parse.ParserEpic && cfg.Parser != parse.ParserAutofix && !(cfg.Parser == "" && cfg.UsageEnabled()) {
-		return errors.BadInput.New(fmt.Sprintf("parser must be %s, %s, %s, %s, or empty with usageMode=summary", parse.ParserRFE, parse.ParserStrat, parse.ParserEpic, parse.ParserAutofix))
+	if cfg.Parser != parse.ParserRFE && cfg.Parser != parse.ParserStrat && cfg.Parser != parse.ParserEpic && cfg.Parser != parse.ParserAutofix && cfg.Parser != parse.ParserTestPlan && !(cfg.Parser == "" && cfg.UsageEnabled()) {
+		return errors.BadInput.New(fmt.Sprintf("parser must be %s, %s, %s, %s, %s, or empty with usageMode=summary", parse.ParserRFE, parse.ParserStrat, parse.ParserEpic, parse.ParserAutofix, parse.ParserTestPlan))
 	}
 	if cfg.DisplayName == "" {
 		cfg.DisplayName = cfg.StationId

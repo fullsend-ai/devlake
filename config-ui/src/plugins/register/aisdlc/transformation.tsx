@@ -35,6 +35,7 @@ const parsers = [
   { label: 'Strategy pipeline (strat_pipeline)', value: 'strat_pipeline' },
   { label: 'Epic Decomposer (epic_decomposer)', value: 'epic_decomposer' },
   { label: 'RFE Auto-Revision (rfe_autofixer)', value: 'rfe_autofixer' },
+  { label: 'Test Plan (test_plan)', value: 'test_plan' },
 ];
 
 export const AisdlcTransformation = ({ entities, transformation, setTransformation, setHasError }: Props) => {

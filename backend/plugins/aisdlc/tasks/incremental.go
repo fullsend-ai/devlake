@@ -20,6 +20,7 @@ package tasks
 import (
 	stderrors "errors"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -32,7 +33,12 @@ const (
 	runTimestampLayout    = "20060102-150405"
 	runUTCTimestampLayout = "2006-01-02T15-04-05Z"
 	jobRunPrefix          = "run-gitlab-job-"
+	testPlanRunLayout     = "timestamp-strategy"
 )
+
+const maxCheckpointRunLength = 64 // AisdlcCheckpoint.PendingRun and RunWatermark
+
+var testPlanRunName = regexp.MustCompile(`^(\d{8}-\d{6})-[A-Z][A-Z0-9]+-\d+$`)
 
 // runLayoutError reports a repository layout that incremental collection cannot
 // order. It is a configuration problem, not a transport failure.
@@ -71,6 +77,11 @@ func runStyle(run string) string {
 			return runUTCTimestampLayout
 		}
 	}
+	if match := testPlanRunName.FindStringSubmatch(run); match != nil {
+		if _, err := time.Parse(runTimestampLayout, match[1]); err == nil {
+			return testPlanRunLayout
+		}
+	}
 	if strings.HasPrefix(run, jobRunPrefix) {
 		number := strings.TrimPrefix(run, jobRunPrefix)
 		if number != "" && validDigits(number) {
@@ -89,7 +100,7 @@ func selectedRunStyle(run, selection string) bool {
 	case models.RunStyleJob:
 		return runStyle(run) == jobRunPrefix
 	case models.RunStyleTimestamp:
-		return runStyle(run) == runTimestampLayout || runStyle(run) == runUTCTimestampLayout
+		return runStyle(run) == runTimestampLayout || runStyle(run) == runUTCTimestampLayout || runStyle(run) == testPlanRunLayout
 	default:
 		return true
 	}
@@ -101,7 +112,9 @@ func compareRuns(a, b string) (int, error) {
 	}
 	aStyle, bStyle := runStyle(a), runStyle(b)
 	if aStyle != bStyle {
-		return 0, newRunLayoutError("incremental AISDLC collection cannot order mixed run folder styles (%s, %s)", a, b)
+		if !isCompactTimestampStyle(aStyle) || !isCompactTimestampStyle(bStyle) {
+			return 0, newRunLayoutError("incremental AISDLC collection cannot order mixed run folder styles (%s, %s)", a, b)
+		}
 	}
 	if aStyle == jobRunPrefix {
 		aID, _ := strconv.ParseUint(strings.TrimPrefix(a, jobRunPrefix), 10, 64)
@@ -117,6 +130,21 @@ func compareRuns(a, b string) (int, error) {
 	return strings.Compare(a, b), nil
 }
 
+// compareReplayRuns treats all compact runs with the same timestamp as equal
+// for selection, irrespective of how their full names sort in the checkpoint.
+func compareReplayRuns(a, b string) (int, error) {
+	n := len(runTimestampLayout)
+	if len(a) >= n && len(b) >= n && a[:n] == b[:n] &&
+		isCompactTimestampStyle(runStyle(a)) && isCompactTimestampStyle(runStyle(b)) {
+		return 0, nil
+	}
+	return compareRuns(a, b)
+}
+
+func isCompactTimestampStyle(style string) bool {
+	return style == runTimestampLayout || style == testPlanRunLayout
+}
+
 func validDigits(s string) bool {
 	for _, c := range s {
 		if c < '0' || c > '9' {
@@ -126,15 +154,14 @@ func validDigits(s string) bool {
 	return true
 }
 
-// selectIncrementalRuns seeds from the newest selected run, then selects that
-// run and all newer ones. Replaying the watermark run retries failed bodies and
-// catches corrections without re-downloading unchanged blobs.
+// selectIncrementalRuns seeds from the newest selected run, then selects runs
+// at or after the watermark, including compact runs with the same timestamp.
 func selectIncrementalRuns(entries []parse.TreeEntry, watermark string) ([]parse.TreeEntry, string, error) {
 	latest := watermark
 	for _, entry := range entries {
 		run := runID(entry.Path)
 		if run == "" {
-			return nil, "", newRunLayoutError("incremental AISDLC collection requires YYYYMMDD-HHMMSS, YYYY-MM-DDTHH-MM-SSZ, or run-gitlab-job-<number> folders: %s", entry.Path)
+			return nil, "", newRunLayoutError("incremental AISDLC collection requires YYYYMMDD-HHMMSS, YYYYMMDD-HHMMSS-Strategy, YYYY-MM-DDTHH-MM-SSZ, or run-gitlab-job-<number> folders: %s", entry.Path)
 		}
 		if latest == "" {
 			latest = run
@@ -153,11 +180,15 @@ func selectIncrementalRuns(entries []parse.TreeEntry, watermark string) ([]parse
 	}
 	selected := make([]parse.TreeEntry, 0, len(entries))
 	for _, entry := range entries {
-		cmp, err := compareRuns(runID(entry.Path), watermark)
+		run := runID(entry.Path)
+		cmp, err := compareReplayRuns(run, watermark)
 		if err != nil {
 			return nil, "", err
 		}
 		if cmp >= 0 {
+			if len(run) > maxCheckpointRunLength {
+				return nil, "", newRunLayoutError("incremental AISDLC run folder name exceeds the %d-character checkpoint limit: %s", maxCheckpointRunLength, run)
+			}
 			selected = append(selected, entry)
 		}
 	}

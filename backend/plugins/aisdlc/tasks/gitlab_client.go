@@ -281,7 +281,7 @@ func (c *GitlabClient) ListIncrementalBlobs(
 					pending = append(pending, entry.Path)
 				}
 			} else if entry.Type == "blob" && len(parse.SelectPaths(parser, prefix, []parse.TreeEntry{entry}, usage)) > 0 {
-				return nil, "", newRunLayoutError("incremental AISDLC collection requires YYYYMMDD-HHMMSS, YYYY-MM-DDTHH-MM-SSZ, or run-gitlab-job-<number> folders: %s", entry.Path)
+				return nil, "", newRunLayoutError("incremental AISDLC collection requires YYYYMMDD-HHMMSS, YYYYMMDD-HHMMSS-Strategy, YYYY-MM-DDTHH-MM-SSZ, or run-gitlab-job-<number> folders: %s", entry.Path)
 			}
 		}
 	}
@@ -317,11 +317,11 @@ func (c *GitlabClient) ListIncrementalBlobs(
 	})
 	for _, path := range paths {
 		run := runs[path]
-		cmp, _ := compareRuns(run, watermark)
+		cmp, _ := compareReplayRuns(run, watermark)
 		if watermark != "" && cmp < 0 {
 			continue
 		}
-		cmp, _ = compareRuns(run, latest)
+		cmp, _ = compareReplayRuns(run, latest)
 		if watermark == "" && latest != "" && cmp < 0 {
 			break
 		}

@@ -34,6 +34,7 @@ func TestUsageScopeConfigurations(t *testing.T) {
 		{"strat_pipeline", "summary", true}, {"", "summary", true},
 		{"epic_decomposer", "off", true}, {"epic_decomposer", "summary", true},
 		{"rfe_autofixer", "off", true}, {"rfe_autofixer", "summary", true},
+		{"test_plan", "off", true}, {"test_plan", "summary", true},
 		{"", "", false}, {"", "off", false}, {"unknown", "summary", false},
 		{"rfe_assess", "raw", false},
 	} {

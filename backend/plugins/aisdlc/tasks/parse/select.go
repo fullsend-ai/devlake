@@ -67,6 +67,16 @@ func isStratTask(path string) bool {
 	return strings.Contains(path, "/strat-tasks/") && strings.HasSuffix(path, ".md")
 }
 
+func isTestPlanPath(filePath string) bool {
+	name := path.Base(filePath)
+	if name != "TestPlan.md" && name != "TestPlanReview.md" {
+		return false
+	}
+	// A plan is directly under its feature directory, beneath a run directory.
+	run := path.Base(path.Dir(path.Dir(filePath)))
+	return testPlanFolder.MatchString(run) || folderPattern.MatchString(run)
+}
+
 func epicPath(filePath string) string {
 	dir := path.Dir(filePath)
 	name := path.Base(filePath)
@@ -110,6 +120,8 @@ func Matches(parser, path string) bool {
 		return epicPath(path) != ""
 	case ParserAutofix:
 		return isAutofixRun(path)
+	case ParserTestPlan:
+		return isTestPlanPath(path)
 	default:
 		return false
 	}

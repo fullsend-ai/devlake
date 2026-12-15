@@ -75,22 +75,6 @@ func parseEpicArtifact(cfg Config, file File) (built, error) {
 	}
 }
 
-// Only YAML front matter is interpreted. The prose remains available through
-// the collected raw file and the revision-pinned GitLab evidence URI.
-func epicFrontMatter(body string, dest any) error {
-	body = strings.TrimPrefix(body, "\ufeff")
-	lines := strings.Split(body, "\n")
-	if len(lines) < 3 || strings.TrimSpace(lines[0]) != "---" {
-		return fmt.Errorf("missing YAML front matter")
-	}
-	for i := 1; i < len(lines); i++ {
-		if strings.TrimSpace(lines[i]) == "---" {
-			return yaml.Unmarshal([]byte(strings.Join(lines[1:i], "\n")), dest)
-		}
-	}
-	return fmt.Errorf("unterminated YAML front matter")
-}
-
 func epicStrategy(id string) (WorkItem, error) {
 	if !jiraKeyPattern.MatchString(id) {
 		return WorkItem{}, fmt.Errorf("invalid Strategy ID %q", id)
@@ -117,7 +101,7 @@ func epicExtensions(obs *Observation, fields any) error {
 
 func parseEpicTask(cfg Config, file File) (built, error) {
 	var task epicTask
-	if err := epicFrontMatter(file.Body, &task); err != nil {
+	if err := parseYAMLFrontMatter(file.Body, &task); err != nil {
 		return built{}, fmt.Errorf("Epic task: %w", err)
 	}
 	if task.EpicID+".md" != path.Base(file.Path) || !epicTaskName.MatchString(path.Base(file.Path)) ||
@@ -168,7 +152,7 @@ func parseEpicTask(cfg Config, file File) (built, error) {
 
 func parseEpicDecomposition(cfg Config, file File) (built, error) {
 	var doc epicDecomposition
-	if err := epicFrontMatter(file.Body, &doc); err != nil {
+	if err := parseYAMLFrontMatter(file.Body, &doc); err != nil {
 		return built{}, fmt.Errorf("decomposition: %w", err)
 	}
 	subject, err := epicStrategy(doc.ParentStrat)
@@ -195,7 +179,7 @@ func parseEpicDecomposition(cfg Config, file File) (built, error) {
 
 func parseEpicReview(cfg Config, file File) (built, error) {
 	var doc epicReview
-	if err := epicFrontMatter(file.Body, &doc); err != nil {
+	if err := parseYAMLFrontMatter(file.Body, &doc); err != nil {
 		return built{}, fmt.Errorf("decomposition review: %w", err)
 	}
 	subject, err := epicStrategy(doc.StratID)
