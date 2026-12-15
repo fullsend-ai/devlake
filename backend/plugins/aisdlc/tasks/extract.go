@@ -100,7 +100,7 @@ func recordAutofixParseFailures(db dal.Dal, connectionID uint64, projectPath str
 			continue
 		}
 		if floor != "" {
-			cmp, err := compareRuns(runID(file.Path), floor)
+			cmp, err := compareReplayRuns(runID(file.Path), floor)
 			if err != nil {
 				return errors.BadInput.Wrap(err, "compare Autofixer run")
 			}

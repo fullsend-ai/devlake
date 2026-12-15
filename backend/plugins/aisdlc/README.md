@@ -88,10 +88,10 @@ The API can register a known repository path directly if discovery omits it.
 ### Incremental runs
 
 Set `collectionMode: "incremental"` on the scope config (or choose
-**Incremental runs** in Config UI). The first sync downloads the newest selected
-run folder only. After a successful sync, the plugin remembers that run's
-directory name and selects it plus all newer run folders on
-subsequent syncs. Rechecking the last run allows corrected files and failed
+**Incremental runs** in Config UI). The first sync starts at the newest selected
+run. After a successful sync, the plugin remembers that run's directory name
+and selects runs at or after that checkpoint on subsequent syncs.
+Rechecking the checkpoint allows corrected files and failed
 downloads to be retried; unchanged blobs are reused. Mixed download failures
 do not advance the watermark, so later syncs retry all pending runs.
 
@@ -100,9 +100,12 @@ or `epic/2026-11-26T21-08-19Z` (Epic Decomposer), or a numeric GitLab job ID,
 as in `RHAISTRAT/run-gitlab-job-18443744771`. Test Plan runs use a
 timestamp plus Strategy key, e.g. `RHAISTRAT/20261206-170900-RHAISTRAT-3142`.
 Compact timestamp and timestamp-Strategy folders are ordered together by
-timestamp and then full folder name; the full folder name is retained as the
-checkpoint. Epic UTC timestamp folders are a separate style. GitLab job
-folders are ordered by numeric job ID.
+their `YYYYMMDD-HHMMSS` prefix. Initial and subsequent syncs include every
+selected folder at the checkpoint timestamp, regardless of Strategy key.
+The full folder name breaks ties when choosing the checkpoint. Incremental
+run folder names must fit the 64-character checkpoint limit. Epic UTC
+timestamp folders are a separate style. GitLab job folders are ordered by
+numeric job ID.
 By default, mixed naming styles in one scope fail with a configuration error
 rather than silently skipping runs. Set `runStyle: "job"` to collect only
 `run-gitlab-job-<number>` folders under a stable parent such as `RHAISTRAT`,
@@ -210,7 +213,7 @@ The plan's `extensions.plan_uri` and evidence URI link to the generated plan.
 The execution's `batch_path` is the common run directory and `source_run_id`
 is its folder name. Telemetry lives in `usage_reports` / `usage_runs` rather
 than being copied to the execution: join a current, non-conflicted usage report
-on `usage_reports.file_path = executions.batch_path || '/telemetry/usage.json'`
+on `usage_reports.file_path = CONCAT(executions.batch_path, '/telemetry/usage.json')`
 and the same `connection_id` / `source_id` / `project_path`, through
 `usage_runs.report_id`; when telemetry supplies a `source_run_id`, require it
 to match `executions.source_run_id` as well. CI pipeline/job, started/finished times and usage

@@ -24,6 +24,7 @@ import (
 	"path"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 )
 
 type testPlanFrontMatter struct {
@@ -47,6 +48,9 @@ func parseTestPlanArtifact(cfg Config, file File) (built, error) {
 	}
 	if !jiraKeyPattern.MatchString(doc.SourceKey) {
 		return built{}, fmt.Errorf("test plan has no valid source_key")
+	}
+	if len(doc.SourceKey) > 255 { // Jira keys contain only ASCII characters.
+		return built{}, fmt.Errorf("test plan source_key exceeds 255 characters")
 	}
 	runDir := path.Dir(path.Dir(file.Path))
 	if runDir == "." || runDir == "/" || path.Base(runDir) == "." {
@@ -72,6 +76,11 @@ func parseTestPlanArtifact(cfg Config, file File) (built, error) {
 		if math.IsNaN(*doc.Score) || math.IsInf(*doc.Score, 0) || *doc.Score < 0 {
 			return built{}, fmt.Errorf("test plan review has invalid score")
 		}
+		if utf8.RuneCountInString(doc.Verdict) > 64 {
+			return built{}, fmt.Errorf("test plan review verdict exceeds 64 characters")
+		}
+	} else if utf8.RuneCountInString(doc.Status) > 255 {
+		return built{}, fmt.Errorf("test plan status exceeds 255 characters")
 	}
 	selector := "frontmatter"
 	id := ObservationID(cfg.SourceID, file.BlobID, file.Path, selector, kind)

@@ -18,6 +18,7 @@ limitations under the License.
 package tasks
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/apache/devlake/plugins/aisdlc/models"
@@ -107,7 +108,7 @@ func TestSelectIncrementalTestPlanMixedCompactRuns(t *testing.T) {
 	seed, latest, err := selectIncrementalRuns(entries, "")
 	require.NoError(t, err)
 	require.Equal(t, "20261206-170900-RHAISTRAT-3142", latest)
-	require.Equal(t, []parse.TreeEntry{entries[1], entries[3]}, seed)
+	require.Equal(t, entries[1:], seed)
 
 	next, latest, err := selectIncrementalRuns(entries, "20260519-110300")
 	require.NoError(t, err)
@@ -119,7 +120,23 @@ func TestSelectIncrementalTestPlanMixedCompactRuns(t *testing.T) {
 	require.Equal(t, entries[1:], next)
 	next, _, err = selectIncrementalRuns(entries, "20261206-170900-RHAISTRAT-3142")
 	require.NoError(t, err)
-	require.Equal(t, []parse.TreeEntry{entries[1], entries[3]}, next)
+	require.Equal(t, entries[1:], next)
+}
+
+func TestSelectIncrementalRejectsRunNamesTooLongForCheckpoint(t *testing.T) {
+	prefix := "20261206-170900-RHAISTRAT-"
+	maxRun := prefix + strings.Repeat("9", maxCheckpointRunLength-len(prefix))
+	entries := []parse.TreeEntry{{Path: "RHAISTRAT/" + maxRun + "/feature/TestPlan.md"}}
+	_, latest, err := selectIncrementalRuns(entries, "")
+	require.NoError(t, err)
+	require.Equal(t, maxRun, latest)
+
+	entries = append(entries, parse.TreeEntry{Path: "RHAISTRAT/" + maxRun + "9/feature/TestPlan.md"})
+	for _, watermark := range []string{"", maxRun} {
+		_, _, err := selectIncrementalRuns(entries, watermark)
+		require.ErrorContains(t, err, "exceeds the 64-character checkpoint limit")
+		require.True(t, isRunLayoutError(err))
+	}
 }
 
 func TestSelectIncrementalGitLabJobRuns(t *testing.T) {

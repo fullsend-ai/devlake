@@ -317,11 +317,11 @@ func (c *GitlabClient) ListIncrementalBlobs(
 	})
 	for _, path := range paths {
 		run := runs[path]
-		cmp, _ := compareRuns(run, watermark)
+		cmp, _ := compareReplayRuns(run, watermark)
 		if watermark != "" && cmp < 0 {
 			continue
 		}
-		cmp, _ = compareRuns(run, latest)
+		cmp, _ = compareReplayRuns(run, latest)
 		if watermark == "" && latest != "" && cmp < 0 {
 			break
 		}

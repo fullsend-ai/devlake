@@ -36,6 +36,8 @@ const (
 	testPlanRunLayout     = "timestamp-strategy"
 )
 
+const maxCheckpointRunLength = 64 // AisdlcCheckpoint.PendingRun and RunWatermark
+
 var testPlanRunName = regexp.MustCompile(`^(\d{8}-\d{6})-[A-Z][A-Z0-9]+-\d+$`)
 
 // runLayoutError reports a repository layout that incremental collection cannot
@@ -128,8 +130,17 @@ func compareRuns(a, b string) (int, error) {
 	return strings.Compare(a, b), nil
 }
 
-// Compact timestamps and timestamp-Strategy folders sort chronologically by
-// their common prefix. The full folder name breaks ties and remains the watermark.
+// compareReplayRuns treats all compact runs with the same timestamp as equal
+// for selection, irrespective of how their full names sort in the checkpoint.
+func compareReplayRuns(a, b string) (int, error) {
+	n := len(runTimestampLayout)
+	if len(a) >= n && len(b) >= n && a[:n] == b[:n] &&
+		isCompactTimestampStyle(runStyle(a)) && isCompactTimestampStyle(runStyle(b)) {
+		return 0, nil
+	}
+	return compareRuns(a, b)
+}
+
 func isCompactTimestampStyle(style string) bool {
 	return style == runTimestampLayout || style == testPlanRunLayout
 }
@@ -143,9 +154,8 @@ func validDigits(s string) bool {
 	return true
 }
 
-// selectIncrementalRuns seeds from the newest selected run, then selects that
-// run and all newer ones. Replaying the watermark run retries failed bodies and
-// catches corrections without re-downloading unchanged blobs.
+// selectIncrementalRuns seeds from the newest selected run, then selects runs
+// at or after the watermark, including compact runs with the same timestamp.
 func selectIncrementalRuns(entries []parse.TreeEntry, watermark string) ([]parse.TreeEntry, string, error) {
 	latest := watermark
 	for _, entry := range entries {
@@ -170,11 +180,15 @@ func selectIncrementalRuns(entries []parse.TreeEntry, watermark string) ([]parse
 	}
 	selected := make([]parse.TreeEntry, 0, len(entries))
 	for _, entry := range entries {
-		cmp, err := compareRuns(runID(entry.Path), watermark)
+		run := runID(entry.Path)
+		cmp, err := compareReplayRuns(run, watermark)
 		if err != nil {
 			return nil, "", err
 		}
 		if cmp >= 0 {
+			if len(run) > maxCheckpointRunLength {
+				return nil, "", newRunLayoutError("incremental AISDLC run folder name exceeds the %d-character checkpoint limit: %s", maxCheckpointRunLength, run)
+			}
 			selected = append(selected, entry)
 		}
 	}

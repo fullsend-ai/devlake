@@ -20,6 +20,7 @@ package parse
 import (
 	"encoding/json"
 	"path"
+	"strings"
 	"testing"
 	"time"
 
@@ -123,4 +124,29 @@ func TestTestPlanDoesNotConflateRunsOrInventKeys(t *testing.T) {
 	require.Len(t, Parse(cfg, []File{file}).FileErrors, 1)
 	file.Body = "---\nsource_key: RHAISTRAT-3142\nscore: 9\npass: null\nverdict: Ready\n---\n"
 	require.Len(t, Parse(cfg, []File{file}).FileErrors, 1)
+}
+
+func TestTestPlanRejectsOverlongMetadataWithoutDroppingValidFiles(t *testing.T) {
+	cfg := testConfig(ParserTestPlan)
+	valid := File{
+		Path: testPlanDir + "/TestPlan.md", BlobID: "valid",
+		Body: "---\nsource_key: RHAISTRAT-3142\nstatus: " + strings.Repeat("é", 255) + "\n---\n",
+	}
+	const legacyDir = "RHAISTRAT/20260519-110300/legacy/"
+	for _, tt := range []struct {
+		name, filename, frontMatter, wantError string
+	}{
+		{"key", "TestPlan.md", "source_key: RHAISTRAT-" + strings.Repeat("9", 246), "source_key exceeds 255 characters"},
+		{"status", "TestPlan.md", "source_key: RHAISTRAT-1\nstatus: " + strings.Repeat("é", 256), "status exceeds 255 characters"},
+		{"verdict", "TestPlanReview.md", "source_key: RHAISTRAT-1\nscore: 9\npass: true\nverdict: " + strings.Repeat("é", 65), "verdict exceeds 64 characters"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			bad := File{Path: legacyDir + tt.filename, BlobID: "bad", Body: "---\n" + tt.frontMatter + "\n---\n"}
+			set := Parse(cfg, []File{bad, valid})
+			require.Len(t, set.FileErrors, 1)
+			require.Contains(t, set.FileErrors[0], tt.wantError)
+			require.Len(t, set.Observations, 1)
+			require.Equal(t, valid.Path, set.Observations[0].Path)
+		})
+	}
 }
