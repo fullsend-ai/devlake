@@ -44,6 +44,10 @@ func RemoteScopes(input *plugin.ApiResourceInput) (*plugin.ApiResourceOutput, er
 	}
 	search := input.Query.Get("search")
 	page := input.Query.Get("pageToken")
+	if page == "" {
+		// The repository picker's search uses page numbers rather than browse tokens.
+		page = input.Query.Get("page")
+	}
 	projects, next, listErr := client.ListProjects(gocontext.Background(), search, page)
 	if listErr != nil {
 		return nil, errors.Default.Wrap(listErr, "list gitlab projects")

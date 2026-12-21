@@ -189,6 +189,9 @@ func (p Aisdlc) ApiResources() map[string]map[string]plugin.ApiResourceHandler {
 		"connections/:connectionId/remote-scopes": {
 			"GET": api.RemoteScopes,
 		},
+		"connections/:connectionId/search-remote-scopes": {
+			"GET": api.RemoteScopes,
+		},
 		"connections/:connectionId/scopes/*scopeId": {
 			"GET":    api.GetScopeDispatcher,
 			"PATCH":  api.PatchScope,

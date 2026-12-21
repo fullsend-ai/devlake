@@ -72,3 +72,7 @@ func TestUsageTablesRegistered(t *testing.T) {
 	checker.FeedIn("../models", Aisdlc{}.GetTablesInfo)
 	require.Nil(t, checker.Verify())
 }
+
+func TestRepositoryPickerSearchRoute(t *testing.T) {
+	require.NotNil(t, Aisdlc{}.ApiResources()["connections/:connectionId/search-remote-scopes"]["GET"])
+}
